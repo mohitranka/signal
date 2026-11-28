@@ -24,7 +24,7 @@ function setup() {
   const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, http: { fetchImpl: fetchImpl as any, sleep: async () => {}, maxRetries: 0 } });
   const feedback = new FeedbackStore(kv);
   const handle = createHandler({ service, settings, cache, feedback, stats, notifyTabs: vi.fn() });
-  const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1' });
+  const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1' });
   return { kv, feedback, handle, fetchImpl, bodies, ready };
 }
 const A = fpFor('a');
@@ -115,7 +115,7 @@ describe('S3: page scripts cannot reach or drive Signal bars', () => {
     new Presenter(document).apply(post, view, actions);
     const host = document.querySelector<HTMLElement>('[data-signal-bar]')!;
     expect(host.shadowRoot).toBeNull();
-    expect(shadowRootOf(host)!.querySelector('button')!.textContent).toBe('Low quality');
+    expect(shadowRootOf(host)!.querySelector('button')!.textContent).toBe('Not interested');
   });
 
   it('ignores synthetic (untrusted) clicks by default', () => {

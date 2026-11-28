@@ -18,7 +18,7 @@ const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>')).rep
 
 const settings = {
   enabled: true, mode: 'active', sensitivity: 'strict', highlight: true,
-  endpoint: 'https://openrouter.ai/api/v1', model: 'm', hasApiKey: true,
+  endpoint: 'https://opencode.ai/inference/go/systemone/v1', model: 'm', hasApiKey: true,
   concurrency: 3, timeoutMs: 30000, inputPricePerM: 1, outputPricePerM: 2,
 };
 const stats = { classified: 2, httpRequests: 3, failures: 1, cacheHits: 4, promptTokens: 1000, completionTokens: 500, totalLatencyMs: 300 };
@@ -58,14 +58,19 @@ function setup(over: Record<string, (m: any) => any> = {}, tabs: any[] = [{ id: 
     getStats: () => ({ stats, cacheSize: 7, prices: { input: 1, output: 2 } }),
     listFeedback: () => structuredClone(FEEDBACK),
     testConnection: () => ({ ok: true, latencyMs: 12, decision: 'keep' }),
+    listModels: () => ({ ok: true, models: ['glm-5.3-flash', 'jev-1.14'] }),
     clearFeedback: () => ({}),
     clearCache: () => ({}),
     ...over,
   };
   chromeMock = {
-    runtime: { sendMessage: vi.fn(async (m: any) => { sent.push(m); return handlers[m.type]!(m); }) },
+    runtime: {
+      sendMessage: vi.fn(async (m: any) => { sent.push(m); return handlers[m.type]!(m); }),
+      getManifest: () => ({ manifest_version: 3, version: '0.0.0' }), // no update_url: an unpacked build
+      reload: vi.fn(),
+    },
     permissions: { request: vi.fn(async () => true) },
-    tabs: { query: vi.fn(async () => tabs), sendMessage: vi.fn(async () => ({ classified: 1, collapsed: 2, highlighted: 3, failed: 4 })) },
+    tabs: { query: vi.fn(async () => tabs), reload: vi.fn(async () => {}), sendMessage: vi.fn(async () => ({ classified: 1, collapsed: 2, highlighted: 3, failed: 4 })) },
   };
   vi.stubGlobal('chrome', chromeMock);
 }
@@ -102,7 +107,107 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 // ------------------------------------------------------------------------------------------------
 
+describe('explicit collapse threshold', () => {
+  it('shows it as a percentage, saves it, and clears it when emptied', async () => {
+    setup({ getSettings: () => ({ ...settings, collapseConfidence: 0.62 }) });
+    await load();
+    expect($('collapseThreshold').value).toBe('62');
+    $('collapseThreshold').value = '70';
+    $('save').click();
+    await flush();
+    expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBe(0.7);
+
+    setup({ getSettings: () => ({ ...settings, collapseConfidence: 0.62 }) });
+    await load();
+    $('collapseThreshold').value = '';
+    $('save').click();
+    await flush();
+    expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBeNull();
+  });
+});
+
+describe('second provider', () => {
+  it('saves its endpoint, model and key, and asks for its host too', async () => {
+    setup();
+    await load();
+    $('backupEndpoint').value = 'https://api.typesafe.ai/v1';
+    $('backupModel').value = 'jev-latest';
+    $('backupApiKey').value = 'ts-key';
+    $('save').click();
+    await flush();
+    expect(chromeMock.permissions.request).toHaveBeenCalledWith({ origins: ['https://api.typesafe.ai/*'] });
+    const save = sent.find((m) => m.type === 'saveSettings');
+    expect(save.patch).toMatchObject({ backupEndpoint: 'https://api.typesafe.ai/v1', backupModel: 'jev-latest', backupApiKey: 'ts-key' });
+  });
+});
+
+describe('reload (unpacked builds only)', () => {
+  it('reloads the LinkedIn tabs, then the extension', async () => {
+    setup(undefined, [{ id: 4, url: 'https://www.linkedin.com/feed/foryou/' }]);
+    await load();
+    const btn = $('reloadExt') as HTMLButtonElement;
+    expect(btn.hidden).toBe(false);
+
+    vi.useFakeTimers();
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(chromeMock.tabs.query).toHaveBeenCalledWith({ url: 'https://www.linkedin.com/*' }); // Chrome filters
+    expect(chromeMock.tabs.reload).toHaveBeenCalledWith(4); // only LinkedIn tabs, never the others
+    expect(chromeMock.runtime.reload).not.toHaveBeenCalled(); // the extension goes last, once the tabs have started
+    await vi.advanceTimersByTimeAsync(500);
+    expect(chromeMock.runtime.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays hidden in a packed build', async () => {
+    setup();
+    const packed = () => ({ manifest_version: 3, version: '0.0.0', update_url: 'https://clients2.google.com/service/update2/crx' });
+    chromeMock.runtime.getManifest = packed;
+    await load();
+    expect(($('reloadExt') as HTMLButtonElement).hidden).toBe(true);
+  });
+});
+
 describe('popup layout', () => {
+  it('shows the installed version', async () => {
+    setup();
+    await load();
+    expect(text('#version')).toBe('v0.0.0'); // from the manifest the mock reports
+  });
+
+  it('loads the provider’s model ids into the picker, without touching the free-text input', async () => {
+    setup();
+    await load();
+    $('model').value = 'typed-name';
+    $('listModels').click();
+    await flush();
+    const options = Array.from(document.querySelectorAll<HTMLOptionElement>('#modelOptions option')).map((o) => o.value);
+    expect(options).toEqual(['glm-5.3-flash', 'jev-1.14']);
+    expect($('model').value).toBe('typed-name');
+    expect($('model').getAttribute('list')).toBe('modelOptions');
+  });
+
+  it('asks you to save first when the endpoint field holds something unsaved', async () => {
+    setup();
+    await load();
+    $('endpoint').value = 'https://other.example.com/v1';
+    sent.length = 0;
+    $('listModels').click();
+    await flush();
+    expect(sent.some((m) => m.type === 'listModels')).toBe(false);
+  });
+  it('sets parallel requests for the two hosted decision providers, and leaves it alone otherwise', async () => {
+    setup();
+    await load();
+    for (const preset of ['https://opencode.ai/inference/go/systemone/v1', 'https://api.typesafe.ai/v1']) {
+      $('preset').value = preset;
+      $('preset').dispatchEvent(new Event('change'));
+      expect($('concurrency').value).toBe('4');
+    }
+    $('concurrency').value = '6';
+    $('preset').value = ''; // Custom
+    $('preset').dispatchEvent(new Event('change'));
+    expect($('concurrency').value).toBe('6');
+  });
   it('has the redesigned structure: controls, model, session, corrections, feedback', async () => {
     setup();
     await load();
@@ -200,12 +305,12 @@ describe('model settings', () => {
   it('fills the form and keeps the preset in sync', async () => {
     setup();
     await load();
-    expect($('preset').value).toBe('https://openrouter.ai/api/v1');
+    expect($('preset').value).toBe('https://opencode.ai/inference/go/systemone/v1');
     expect($('timeoutS').value).toBe('30');
     expect($('apiKey').placeholder).toMatch(/saved/i);
-    $('preset').value = 'http://localhost:11434/v1';
+    $('preset').value = 'https://api.typesafe.ai/v1';
     $('preset').dispatchEvent(new Event('change'));
-    expect($('endpoint').value).toBe('http://localhost:11434/v1');
+    expect($('endpoint').value).toBe('https://api.typesafe.ai/v1');
   });
 
   it('handles a custom endpoint, no key and no prices', async () => {
@@ -351,7 +456,7 @@ describe('feedback list', () => {
     await load();
     expect($('fbCount').textContent).toBe('9');
     expect(all('#fbList li .text').map((e) => e.textContent)).not.toContain('bad');
-    expect(corrCells()).toEqual([['Relaxed', '1', '2'], ['Balanced', '2', '2'], ['Strict', '2', '1']]);
+    expect(corrCells()).toEqual([['Relaxed', '2', '1'], ['Balanced', '2', '1'], ['Strict', '2', '1']]);
   });
 
   it('says when feedback is full, and not before (S4)', async () => {
@@ -398,10 +503,10 @@ describe('your corrections', () => {
     expect($('corrTarget').textContent).toBe(`Against m · prompt ${PROMPT_VERSION}`);
     expect($('corrTable').hidden).toBe(false);
     expect($('corrHidSub').textContent).toBe('of 3 kept');
-    expect($('corrMisSub').textContent).toBe('of 3 low quality');
+    expect($('corrMisSub').textContent).toBe('of 3 marked not interested');
     expect(corrCells()).toEqual([
-      ['Relaxed', '1', '2'],
-      ['Balanced', '2', '2'],
+      ['Relaxed', '2', '1'],
+      ['Balanced', '2', '1'],
       ['Strict', '2', '1'],
     ]);
   });
@@ -420,7 +525,7 @@ describe('your corrections', () => {
     const notes = all('#corrNotes li').map((l) => l.textContent);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain('Too few to judge yet');
-    expect(notes[0]).toContain('3 kept, 3 low quality');
+    expect(notes[0]).toContain('3 marked interested, 3 marked not interested');
     expect(all('#corrRows td').every((td) => td.classList.contains('weak'))).toBe(true);
   });
 

@@ -3,7 +3,6 @@ import { MIN_PER_SIDE, correctionReport, feedbackToInputs, partitionCorrections,
 import { COLLAPSE_CONFIDENCE } from '../policy';
 import { MAX_FEEDBACK_ENTRIES, isVerdict } from '../shared/feedback';
 import { REPEAT_MIN_WORDS } from '../shared/similarity';
-import { LOCAL_HOSTS } from '../shared/settings';
 import type { FeedbackEntry, Mode, PageStats, PopupMessage, PublicSettings, Sensitivity, Settings, Stats } from '../shared/types';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,60 +28,12 @@ const SENS_HELP: Record<Sensitivity, string> = {
   strict: `More aggressive, more mistakes · ${atLeast('strict')}`,
 };
 
-// ---- Local CLI bridge (docs/design-bridge.md §8) ------------------------------------------------
-const BRIDGE_ENDPOINT = 'http://127.0.0.1:8791/v1';
-/** The bridge serves `claude-code/<model>` or `codex/<model>`. */
-const BRIDGE_CLI = new Map([['claude-code', { label: 'Claude Code', cli: 'claude' }], ['codex', { label: 'Codex', cli: 'codex' }]]);
-const bridgeOf = (model: string | undefined) => BRIDGE_CLI.get(/^([a-z-]+)\//.exec(model ?? '')?.[1] ?? '');
-/** The form is set up for the bridge: its preset chosen, or a bridge model id typed (a bridge on another port is "Custom"). */
-/** Security B7: the bridge only ever listens on this computer; a bridge-like model id elsewhere is not the bridge. */
-function isLocal(endpoint: string | undefined): boolean {
-  try {
-    return LOCAL_HOSTS.has(new URL(endpoint ?? '').hostname);
-  } catch {
-    return false;
-  }
-}
-/** The saved settings are the bridge: a bridge model id on a local endpoint (chip, cost tile, Test connection). */
-const bridgeSaved = () => (isLocal(settings?.endpoint) ? bridgeOf(settings?.model) : undefined);
-/** The form is set up for the bridge: its preset, or a bridge model id with a local endpoint typed. */
-const bridgeForm = () =>
-  $<HTMLSelectElement>('preset').value === BRIDGE_ENDPOINT ||
-  (!!bridgeOf($<HTMLInputElement>('model').value.trim()) && isLocal($<HTMLInputElement>('endpoint').value.trim()));
-
-/** Test-connection problems in the bridge's words (auth and config already carry the bridge's own message). */
-function bridgeProblem(kind: string, message: string, cli: string): string {
-  if (kind === 'network') {
-    let where = '127.0.0.1:8791';
-    try {
-      where = new URL(settings?.endpoint ?? '').host;
-    } catch {
-      /* keep the default */
-    }
-    return `Could not reach the bridge at ${where}. Is it running? npm run bridge -- --cli ${cli}`;
-  }
-  if (kind === 'rate_limit') return 'The bridge is busy (one post at a time); Signal retries automatically.';
-  return message;
-}
-
-/** Token label, price fields and help line follow the form (mockups: docs/mockups/bridge/). */
-function applyBridgeForm(): void {
-  const bridge = bridgeForm();
-  $('apiKeyLabel').textContent = bridge ? 'Bridge token' : 'API key';
-  $('presetHelp').hidden = $<HTMLSelectElement>('preset').value !== BRIDGE_ENDPOINT;
-  for (const [id, stored] of [['inputPrice', settings?.inputPricePerM], ['outputPrice', settings?.outputPricePerM]] as const) {
-    const f = $<HTMLInputElement>(id);
-    if (bridge && !f.disabled) {
-      f.disabled = true;
-      f.value = '';
-      f.placeholder = 'not used';
-    } else if (!bridge && f.disabled) {
-      f.disabled = false;
-      f.value = stored === null || stored === undefined ? '' : String(stored);
-      f.placeholder = 'optional';
-    }
-  }
-}
+// ---- Providers -----------------------------------------------------------------------------------
+// Two endpoints speak the same decision API: TypeSafe's own, and OpenCode Go's.
+const TYPESAFE_ENDPOINT = 'https://api.typesafe.ai/v1';
+const GO_SYSTEMONE_ENDPOINT = 'https://opencode.ai/inference/go/systemone/v1';
+/** Both are hosted and happy with parallel requests: four posts in flight is roughly four times the pace. */
+const PRESET_CONCURRENCY: Record<string, string> = { [TYPESAFE_ENDPOINT]: '4', [GO_SYSTEMONE_ENDPOINT]: '4' };
 
 let settings: PublicSettings | null = null;
 let feedback: Record<string, FeedbackEntry> = {};
@@ -122,19 +73,22 @@ function fill(s: PublicSettings): void {
   $<HTMLInputElement>('timeoutS').value = String(s.timeoutMs / 1000);
   $<HTMLInputElement>('inputPrice').value = s.inputPricePerM === null ? '' : String(s.inputPricePerM);
   $<HTMLInputElement>('outputPrice').value = s.outputPricePerM === null ? '' : String(s.outputPricePerM);
+  $<HTMLInputElement>('collapseThreshold').value = s.collapseConfidence == null ? '' : String(Math.round(s.collapseConfidence * 100));
   $<HTMLInputElement>('repeats').checked = s.repeats === true;
+  $<HTMLInputElement>('backupEndpoint').value = s.backupEndpoint ?? '';
+  $<HTMLInputElement>('backupModel').value = s.backupModel ?? '';
+  const backupKey = $<HTMLInputElement>('backupApiKey');
+  backupKey.value = '';
+  backupKey.placeholder = s.hasBackupKey ? 'Saved · leave blank to keep' : 'sk-…';
   $('repeatsHelp').textContent = `Posts of ${REPEAT_MIN_WORDS}+ words that match one already judged, with a name, number or emoji changed, reuse its verdict instead of calling the model.`;
   const preset = $<HTMLSelectElement>('preset');
   preset.value = [...preset.options].some((o) => o.value === s.endpoint) ? s.endpoint : '';
 
   const chip = $('llmChip');
-  // A bridge model shows which CLI serves it: "claude-code · sonnet" (the last segment alone would hide that).
-  chip.textContent = !s.model ? 'Not set up' : bridgeOf(s.model) && isLocal(s.endpoint) ? s.model.replace('/', ' · ') : s.model.split('/').pop() || s.model;
+  chip.textContent = !s.model ? 'Not set up' : s.model.split('/').pop() || s.model;
   chip.title = s.model || 'No model configured';
   chip.classList.toggle('warn', !s.model);
   if (!s.model) $<HTMLDetailsElement>('llm').open = true;
-  for (const id of ['inputPrice', 'outputPrice']) $<HTMLInputElement>(id).disabled = false; // re-applied below
-  applyBridgeForm();
 
   renderHeader(s);
 }
@@ -168,12 +122,17 @@ async function requestHostAccess(endpoint: string): Promise<boolean> {
 async function saveLlm(): Promise<boolean> {
   const endpoint = $<HTMLInputElement>('endpoint').value.trim();
   if (!(await requestHostAccess(endpoint))) return false;
-  // Bridge models have no per-token price: the stored prices stay as they are (for other providers) rather than being cleared.
-  const prices = bridgeForm() ? {} : { inputPricePerM: numOrNull('inputPrice'), outputPricePerM: numOrNull('outputPrice') };
+  const backupEndpoint = $<HTMLInputElement>('backupEndpoint').value.trim();
+  if (backupEndpoint && !(await requestHostAccess(backupEndpoint))) return false;
+  const prices = { inputPricePerM: numOrNull('inputPrice'), outputPricePerM: numOrNull('outputPrice') };
   await patch({
     endpoint,
     model: $<HTMLInputElement>('model').value.trim(),
     apiKey: $<HTMLInputElement>('apiKey').value.trim(),
+    backupEndpoint,
+    backupModel: $<HTMLInputElement>('backupModel').value.trim(),
+    backupApiKey: $<HTMLInputElement>('backupApiKey').value.trim(),
+    collapseConfidence: numOrNull('collapseThreshold') === null ? null : Number($<HTMLInputElement>('collapseThreshold').value) / 100,
     concurrency: Number($<HTMLInputElement>('concurrency').value),
     timeoutMs: Number($<HTMLInputElement>('timeoutS').value) * 1000,
     ...prices,
@@ -242,13 +201,7 @@ async function refreshStats(): Promise<void> {
   tile('stRepeats', compact(s.repeatHits ?? 0), `Copied from a similar post · no model call · ${n(r.repeatIndexSize ?? 0)} stored`);
   tile('stTokens', compact(s.promptTokens + s.completionTokens), tokens);
   let costLine: [string, string];
-  const bridge = bridgeSaved();
-  if (bridge) {
-    // Security B4: "Plan" (normally a subscription), but billing is however the CLI itself is set up.
-    const how = `through your ${bridge.label} login via the local bridge · no per-token estimate (billed as your CLI is set up)`;
-    tile('stCost', 'Plan', how[0]!.toUpperCase() + how.slice(1));
-    costLine = ['Plan', how];
-  } else if (r.prices.input !== null && r.prices.output !== null) {
+  if (r.prices.input !== null && r.prices.output !== null) {
     const cost = (s.promptTokens * r.prices.input + s.completionTokens * r.prices.output) / 1e6;
     // Finding K: a tile has room for "<$0.01" but not for "$0.0070"; the exact amount is in the tooltip and the details.
     const exact = cost === 0 ? '$0.00' : `$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`;
@@ -394,7 +347,7 @@ function renderCorrections(): void {
   table.hidden = false;
   const r = correctionReport(included);
   $('corrHidSub').textContent = `of ${r.keptTotal} kept`;
-  $('corrMisSub').textContent = `of ${r.lowQualityTotal} low quality`;
+  $('corrMisSub').textContent = `of ${r.lowQualityTotal} marked not interested`;
   const cell = (n: number, total: number, meaningful: boolean, redWhenAny: boolean) => {
     const td = el('td', total === 0 ? '—' : String(n));
     if (!meaningful) td.className = 'weak';
@@ -427,11 +380,11 @@ function renderCorrections(): void {
 
   const note = (t: string) => notes.append(el('li', t));
   if (!r.hiddenMeaningful && !r.missedMeaningful) {
-    note(`Too few to judge yet: ${MIN_PER_SIDE}+ of each needed (you have ${r.keptTotal} kept, ${r.lowQualityTotal} low quality).`);
+    note(`Too few to judge yet: ${MIN_PER_SIDE}+ of each needed (you have ${r.keptTotal} marked interested, ${r.lowQualityTotal} marked not interested).`);
   } else if (!r.hiddenMeaningful) {
-    note(`Too few to judge “wrongly hidden” yet: ${r.keptTotal} of ${MIN_PER_SIDE} “worth keeping” needed.`);
+    note(`Too few to judge “wrongly hidden” yet: ${r.keptTotal} of ${MIN_PER_SIDE} “interested” needed.`);
   } else if (!r.missedMeaningful) {
-    note(`Too few to judge “missed” yet: ${r.lowQualityTotal} of ${MIN_PER_SIDE} “low quality” needed.`);
+    note(`Too few to judge “missed” yet: ${r.lowQualityTotal} of ${MIN_PER_SIDE} “not interested” needed.`);
   }
 }
 
@@ -464,24 +417,51 @@ async function exportFeedback(): Promise<void> {
 // ---- Wiring -------------------------------------------------------------------------------------
 
 async function init(): Promise<void> {
+  const version = chrome.runtime.getManifest?.()?.version;
+  if (version) $('version').textContent = `v${version}`;
   fill(await send<PublicSettings>({ type: 'getSettings' }));
 
   $('enabled').addEventListener('change', (e) => void patch({ enabled: (e.target as HTMLInputElement).checked }));
+  // Developer builds only (an unpacked extension has no update_url): reloading the extension leaves every existing
+  // tab's content script orphaned, so reload the LinkedIn tabs too. They fetch the fresh content.js at document_idle,
+  // long after the extension has restarted.
+  const reload = $<HTMLButtonElement>('reloadExt');
+  const manifest = chrome.runtime.getManifest?.();
+  reload.hidden = !manifest || 'update_url' in manifest;
+  reload.addEventListener('click', async () => {
+    const tabs = await chrome.tabs.query({ url: 'https://www.linkedin.com/*' }).catch(() => []);
+    for (const tab of tabs) if (tab.id !== undefined) void chrome.tabs.reload(tab.id);
+    setTimeout(() => chrome.runtime.reload(), 500);
+  });
   for (const r of radios('mode')) r.addEventListener('change', () => r.checked && void patch({ mode: r.value as Mode }));
   for (const r of radios('sensitivity')) r.addEventListener('change', () => r.checked && void patch({ sensitivity: r.value as Sensitivity }));
   $('highlight').addEventListener('change', (e) => void patch({ highlight: (e.target as HTMLInputElement).checked }));
   $('preset').addEventListener('change', (e) => {
     const v = (e.target as HTMLSelectElement).value;
     if (v) $<HTMLInputElement>('endpoint').value = v;
-    if (v === BRIDGE_ENDPOINT) {
-      // The bridge runs one CLI call at a time, and a call takes seconds.
-      $<HTMLInputElement>('concurrency').value = '1';
-      $<HTMLInputElement>('timeoutS').value = '90';
-    }
-    applyBridgeForm();
+    const presetConcurrency = PRESET_CONCURRENCY[v];
+    if (presetConcurrency) $<HTMLInputElement>('concurrency').value = presetConcurrency;
   });
-  $('model').addEventListener('input', applyBridgeForm);
-  $('endpoint').addEventListener('input', applyBridgeForm);
+
+  $('listModels').addEventListener('click', async () => {
+    if ($<HTMLInputElement>('endpoint').value.trim() !== settings?.endpoint) {
+      // The key and permission belong to the saved endpoint; listing an unsaved one would need both.
+      setStatus('Save first: models are listed for the saved endpoint.', true);
+      return;
+    }
+    setStatus('Loading models…');
+    const r = await send<{ ok: true; models: string[] } | { ok: false; message: string }>({ type: 'listModels' });
+    if (!r.ok) return setStatus(r.message, true);
+    const list = $('modelOptions');
+    list.replaceChildren(
+      ...r.models.map((id) => {
+        const o = document.createElement('option');
+        o.value = id;
+        return o;
+      }),
+    );
+    setStatus(`${r.models.length} models · pick one from the list, or keep typing a name`);
+  });
 
   $('save').addEventListener('click', async () => {
     setStatus('');
@@ -491,9 +471,8 @@ async function init(): Promise<void> {
     setStatus('Testing…');
     if (!(await saveLlm())) return;
     const r = await send<{ ok: true; latencyMs: number; decision: string } | { ok: false; kind: string; message: string }>({ type: 'testConnection' });
-    const bridge = bridgeSaved();
-    if (r.ok) setStatus(`Connected · replied in ${r.latencyMs.toLocaleString('en-US')} ms (test post rated: ${r.decision})${bridge ? ` · via your ${bridge.label} login` : ''}`);
-    else setStatus(`${r.kind}: ${bridge ? bridgeProblem(r.kind, r.message, bridge.cli) : r.message}${!bridge && r.kind === 'network' ? ' (If this persists, check the endpoint URL and that host access was granted when saving.)' : ''}`, true);
+    if (r.ok) setStatus(`Connected · replied in ${r.latencyMs.toLocaleString('en-US')} ms (test post rated: ${r.decision})`);
+    else setStatus(`${r.kind}: ${r.message}${r.kind === 'network' ? ' (If this persists, check the endpoint URL and that host access was granted when saving.)' : ''}`, true);
     void refreshStats();
   });
 

@@ -17,8 +17,8 @@ import type { ClassifyResult } from '../src/shared/types';
 import { announce } from './fixtures/templates';
 import { chatResponse, gatedKV, memoryKV, modelJson, noise, until } from './helpers';
 
-const CLOUD = { endpoint: 'https://cloud.example.com/v1', apiKey: 'OLD-KEY' };
-const LOCAL = { endpoint: 'http://localhost:11434/v1', apiKey: 'NEW-KEY' };
+const CLOUD = { endpoint: 'https://cloud.example.com/systemone/v1', apiKey: 'OLD-KEY' };
+const LOCAL = { endpoint: 'http://localhost:11434/systemone/v1', apiKey: 'NEW-KEY' };
 
 async function setup(opts: { repeats?: boolean; fetchImpl?: (url: string, init: RequestInit) => Promise<Response> } = {}) {
   const g = gatedKV();
@@ -156,7 +156,7 @@ describe('cancel all stops requests still being prepared (finding A)', () => {
     answer();
     expect(await before).toMatchObject({ ok: false, kind: 'aborted' });
     expect(await after).toMatchObject({ ok: true, cached: false });
-    expect(t.sent[1]).toBe('http://localhost:11434/v1/chat/completions Bearer NEW-KEY');
+    expect(t.sent[1]).toBe('http://localhost:11434/systemone/v1/systemone Bearer NEW-KEY');
   });
 
   it('an exact cache hit is still answered (reading a stored verdict sends nothing)', async () => {
@@ -179,6 +179,6 @@ describe('cancel all stops requests still being prepared (finding A)', () => {
     const { handle } = t.boot();
     await handle({ type: 'saveSettings', patch: LOCAL }, false);
     expect(await t.classify(handle, announce())).toMatchObject({ ok: true, cached: false, promptVersion: PROMPT_VERSION });
-    expect(t.sent).toEqual(['http://localhost:11434/v1/chat/completions Bearer NEW-KEY']);
+    expect(t.sent).toEqual(['http://localhost:11434/systemone/v1/systemone Bearer NEW-KEY']);
   });
 });

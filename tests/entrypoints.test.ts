@@ -93,11 +93,20 @@ describe('service-worker', () => {
     const local = area();
     const chromeMock = {
       storage: { local, session: area() },
-      runtime: { id: 'me', getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: any) => (onMsg = f) }, onSuspend: { addListener: (f: any) => (onSuspend = f) } },
+      runtime: {
+        id: 'me',
+        getURL: (p: string) => `chrome-extension://me/${p}`,
+        onMessage: { addListener: (f: any) => (onMsg = f) },
+        onSuspend: { addListener: (f: any) => (onSuspend = f) },
+        onStartup: { addListener: vi.fn() },
+      },
       tabs: {
         query: vi.fn(async () => [{ id: 5 }, {}]),
         sendMessage: vi.fn(() => Promise.reject(new Error('gone'))),
+        onActivated: { addListener: vi.fn() },
+        onUpdated: { addListener: vi.fn() },
       },
+      action: { setBadgeText: vi.fn(async () => {}), setBadgeBackgroundColor: vi.fn(async () => {}) },
     };
     vi.stubGlobal('chrome', chromeMock);
     vi.resetModules();
@@ -161,8 +170,20 @@ describe('service-worker', () => {
     const local = area();
     vi.stubGlobal('chrome', {
       storage: { local, session: area() },
-      runtime: { id: 'me', getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: any) => (onMsg = f) }, onSuspend: { addListener: (f: any) => (onSuspend = f) } },
-      tabs: { query: vi.fn(async () => []), sendMessage: vi.fn(async () => {}) },
+      runtime: {
+        id: 'me',
+        getURL: (p: string) => `chrome-extension://me/${p}`,
+        onMessage: { addListener: (f: any) => (onMsg = f) },
+        onSuspend: { addListener: (f: any) => (onSuspend = f) },
+        onStartup: { addListener: vi.fn() },
+      },
+      tabs: {
+        query: vi.fn(async () => []),
+        sendMessage: vi.fn(async () => {}),
+        onActivated: { addListener: vi.fn() },
+        onUpdated: { addListener: vi.fn() },
+      },
+      action: { setBadgeText: vi.fn(async () => {}), setBadgeBackgroundColor: vi.fn(async () => {}) },
     });
     vi.resetModules();
     await import('../src/background/service-worker');

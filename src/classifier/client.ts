@@ -1,7 +1,11 @@
 import type { Classification, ErrorKind, PostInput } from '../shared/types';
-import { buildMessages } from './prompt';
-import { ParseError, parseClassification } from './parse';
+import { ParseError } from './parse';
+import { parseSystemOne, systemOneBody, systemOneUrl } from './systemone';
 
+/**
+ * Signal speaks one API: the System One decision API (TypeSafe, or OpenCode Go on the same protocol). A request
+ * carries every question about the post at once; the answer is typed probabilities, never generated text.
+ */
 export class ClassifierError extends Error {
   constructor(
     readonly kind: ErrorKind,
@@ -18,7 +22,6 @@ export interface ClientConfig {
   model: string;
   apiKey: string;
   timeoutMs: number;
-  jsonMode: boolean;
 }
 
 export interface ClientDeps {
@@ -39,19 +42,14 @@ export interface ClassifyOutcome {
 const MAX_RETRY_AFTER_MS = 30_000;
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Thrown internally when a provider rejects response_format; handled by retrying without it. */
-class JsonModeRejected extends Error {}
-
-function chatUrl(endpoint: string): string {
-  return endpoint.replace(/\/+$/, '') + '/chat/completions';
-}
-
 async function errorSnippet(res: Response): Promise<string> {
   try {
     const body = await res.text();
     try {
-      const j = JSON.parse(body) as { error?: { message?: unknown } | string };
-      const m = typeof j.error === 'string' ? j.error : j.error?.message;
+      // OpenAI shape: {error:{message}}; TypeSafe: {detail:{message}}. Say whichever is there.
+      const j = JSON.parse(body) as { error?: { message?: unknown } | string; detail?: { message?: unknown } | string };
+      const e = j.error ?? j.detail;
+      const m = typeof e === 'string' ? e : e?.message;
       if (typeof m === 'string') return m.slice(0, 200);
     } catch {
       /* not JSON */
@@ -72,7 +70,6 @@ function retryAfterMs(res: Response): number | undefined {
 async function attempt(
   cfg: ClientConfig,
   input: PostInput,
-  jsonMode: boolean,
   deps: ClientDeps,
 ): Promise<Omit<ClassifyOutcome, 'httpRequests' | 'latencyMs'>> {
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -85,30 +82,26 @@ async function attempt(
     ctrl.abort();
   }, cfg.timeoutMs);
 
-  const body: Record<string, unknown> = {
-    model: cfg.model,
-    messages: buildMessages(input),
-    temperature: 0,
-    max_tokens: 600,
-  };
-  if (jsonMode) body.response_format = { type: 'json_object' };
-
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+  // OpenCode Go routes by session and rejects requests without this header (400 MissingSessionID).
+  // Signal has no conversation to keep, so the id is per request.
+  try {
+    if (new URL(cfg.endpoint).hostname === 'opencode.ai') headers['x-opencode-session'] = crypto.randomUUID();
+  } catch {
+    /* malformed endpoint: the request fails on its own, with a clearer error */
+  }
 
   try {
     let res: Response;
-    let text: string;
     try {
-      res = await fetchImpl(chatUrl(cfg.endpoint), {
+      res = await fetchImpl(systemOneUrl(cfg.endpoint), {
         method: 'POST',
         headers,
-        body: JSON.stringify(body),
+        body: JSON.stringify(systemOneBody(cfg.model, input)),
         signal: ctrl.signal,
         credentials: 'omit',
       });
-      if (res.ok) text = await res.text();
-      else text = '';
     } catch (e) {
       if (deps.signal?.aborted) throw new ClassifierError('aborted', 'Request cancelled.');
       if (timedOut) throw new ClassifierError('timeout', `No response within ${cfg.timeoutMs} ms.`, true);
@@ -125,13 +118,12 @@ async function attempt(
       }
       if (s === 408) throw new ClassifierError('timeout', 'Provider timed out.', true);
       if (s >= 500) throw new ClassifierError('server', `Provider error ${s}. ${snippet}`, true);
-      if (s === 400 && jsonMode) throw new JsonModeRejected();
       throw new ClassifierError('config', `Request rejected (${s}). ${snippet}`);
     }
 
     let payload: any;
     try {
-      payload = JSON.parse(text);
+      payload = await res.json();
     } catch {
       throw new ClassifierError('parse', 'Provider response was not JSON.', true);
     }
@@ -141,18 +133,11 @@ async function attempt(
       if (code === 401 || code === 403) throw new ClassifierError('auth', 'Authentication failed.');
       throw new ClassifierError('server', `Provider error: ${String(payload.error.message ?? '').slice(0, 200)}`, true);
     }
-    const content = payload?.choices?.[0]?.message?.content;
-    const raw =
-      typeof content === 'string'
-        ? content
-        : Array.isArray(content)
-          ? content.map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('')
-          : '';
     try {
       return {
-        classification: parseClassification(raw),
-        promptTokens: Number(payload?.usage?.prompt_tokens) || 0,
-        completionTokens: Number(payload?.usage?.completion_tokens) || 0,
+        classification: parseSystemOne(payload),
+        promptTokens: Number(payload?.usage?.input_tokens) || 0,
+        completionTokens: Number(payload?.usage?.output_tokens) || 0,
       };
     } catch (e) {
       if (e instanceof ParseError) throw new ClassifierError('parse', e.message, true);
@@ -172,20 +157,14 @@ export async function classifyPost(cfg: ClientConfig, input: PostInput, deps: Cl
   const sleep = deps.sleep ?? defaultSleep;
   const maxRetries = deps.maxRetries ?? 2;
   const started = Date.now();
-  let jsonMode = cfg.jsonMode;
   let httpRequests = 0;
 
   for (let n = 0; ; n++) {
     httpRequests++;
     try {
-      const r = await attempt(cfg, input, jsonMode, deps);
+      const r = await attempt(cfg, input, deps);
       return { ...r, httpRequests, latencyMs: Date.now() - started };
     } catch (e) {
-      if (e instanceof JsonModeRejected) {
-        jsonMode = false; // provider has no response_format support; retry once without it
-        n--;
-        continue;
-      }
       if (!(e instanceof ClassifierError) || !e.retryable || n >= maxRetries) {
         if (e instanceof ClassifierError) throw e;
         throw new ClassifierError('network', (e as Error).message);

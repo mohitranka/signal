@@ -80,15 +80,24 @@ export function createHandler(d: HandlerDeps) {
         // A save that may change where posts are sent holds model calls from the moment it arrives (before the first
         // await) until it is written, then cancels everything prepared under the old settings if they changed
         // (docs/design-finding-a2-save-window.md). Toggles (mode, sensitivity, ...) hold nothing.
-        const touchesModel = 'model' in patch || 'endpoint' in patch || 'apiKey' in patch;
+        const touchesModel =
+          'model' in patch || 'endpoint' in patch || 'apiKey' in patch || 'backupEndpoint' in patch || 'backupModel' in patch || 'backupApiKey' in patch;
         const release = touchesModel ? d.service.hold() : () => {};
         let after: Settings;
         try {
           const before = await d.settings.load();
           // An empty apiKey in a patch means "unchanged"; the popup never sees the stored key.
           if (!patch.apiKey) delete patch.apiKey;
+          if (!patch.backupApiKey) delete patch.backupApiKey;
           after = await d.settings.save(patch);
-          if (before.model !== after.model || before.endpoint !== after.endpoint || before.apiKey !== after.apiKey) {
+          if (
+            before.model !== after.model ||
+            before.endpoint !== after.endpoint ||
+            before.apiKey !== after.apiKey ||
+            before.backupModel !== after.backupModel ||
+            before.backupEndpoint !== after.backupEndpoint ||
+            before.backupApiKey !== after.backupApiKey
+          ) {
             d.service.cancelAll();
           }
         } finally {
@@ -99,6 +108,8 @@ export function createHandler(d: HandlerDeps) {
       }
       case 'testConnection':
         return d.service.testConnection();
+      case 'listModels':
+        return d.service.listModels();
       case 'getStats': {
         const s = await d.settings.load();
         return {

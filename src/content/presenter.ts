@@ -1,12 +1,18 @@
-import type { Decision } from '../shared/types';
+import type { Veto } from '../policy';
+import type { Decision, Signals } from '../shared/types';
 
 export interface View {
   outcome: Decision;
-  source: 'model' | 'user';
+  /** 'promoted' is the adapter's own recognition of an advert: no model call, no user mark. */
+  source: 'model' | 'user' | 'promoted';
   reason: string;
   /** What the model actually said, shown in review mode. */
   modelDecision?: Decision;
   confidence?: number;
+  /** The model's per-signal scores, shown as the why-breakdown in tooltips. */
+  signals?: Signals;
+  /** Why a collapse verdict was overruled, shown next to the percentage on a kept post. */
+  veto?: Veto;
   /** Review mode annotates but never hides model-decided posts. */
   review: boolean;
   /** User pressed "Show post" on a collapsed post, or (see visibleBecause) the post is kept visible for them. */
@@ -39,7 +45,7 @@ const CSS = `
   --fg: #5e6670; --strong: #1c1f23; --surface: #ffffff; --border: #e0e3e7; --hover: #f1f3f5;
   --accent: #2f7d6d; --danger: #c2413a; --neutral: #a4abb3; --focus: #0a66c2;
   font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--fg);
-  display: flex; align-items: center; gap: 10px; padding: 6px 4px;
+  display: flex; align-items: center; gap: 10px; padding: 6px 4px; margin: 0 0 2px;
 }
 .label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--strong); white-space: nowrap; }
 .label::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--neutral)); flex: none; }
@@ -55,9 +61,11 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .review.highlight { --dot: var(--accent); }
 .review.collapse { --dot: var(--danger); }
 .bar.quiet { justify-content: flex-end; padding: 0 4px 4px; }
-/* Quiet through size, weight and no border or fill at rest; never through opacity (finding G: text stays >= 4.5:1). */
-.bar.quiet button { font-weight: 500; font-size: 11.5px; padding: 2px 10px; color: var(--fg); background: transparent; border-color: transparent; transition: color .12s, background-color .12s, border-color .12s; }
-.bar.quiet button:hover, .bar.quiet button:focus-visible { color: var(--strong); background: var(--surface); border-color: var(--neutral); }
+.bar.quiet .why { font-size: 11.5px; color: var(--fg); margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Quiet through the row's label and spacing only; never through the pill, which stays the same weight, size and
+   contrast as every other Signal button (finding G: text stays >= 4.5:1), and never through opacity. */
+.bar.quiet button { transition: background-color .12s, border-color .12s; }
+.bar.quiet button:hover, .bar.quiet button:focus-visible { border-color: var(--neutral); }
 .bar.has-note { flex-wrap: wrap; row-gap: 2px; }
 .bar.has-note .reason { flex: 1 1 0; }
 .bar .note { flex: 1 0 100%; order: 10; font-size: 11.5px; color: var(--fg); padding-left: 15px; }
@@ -82,17 +90,27 @@ function keptSummary(view: View): string {
   const pct = view.confidence !== undefined ? `${Math.round(view.confidence * 100)}%` : '';
   const reason = view.reason ? `: ${view.reason}` : '';
   const copied = view.repeat ? ` · ${REPEAT_NOTE} (${similarPct(view.repeat.similarity)} similar)` : '';
-  if (view.modelDecision === 'collapse') return `Kept, although the model rated it low quality${pct ? ` (${pct})` : ''}${reason}${copied}`;
+  if (view.modelDecision === 'collapse') return `Kept, although the model rated it not worth your attention${pct ? ` (${pct})` : ''}${reason}${copied}`;
   if (view.modelDecision === 'highlight') return `Kept, although the model rated it a standout${pct ? ` (${pct})` : ''}${reason}${copied}`;
   return `Kept${pct ? ` (model ${pct} confident)` : ''}${reason}${copied}`;
 }
 
 const REPEAT_NOTE = 'Same template as a post judged earlier';
+
+const pctOf = (n: number) => `${Math.round(n * 100)}%`;
+/**
+ * The model's own numbers behind a verdict. With a decision model (Jev) this is the whole rationale: no prose exists
+ * beyond the sentence derived from these. Only the signals any decision consults are shown.
+ */
+const whyBreakdown = (s?: Signals): string =>
+  s
+    ? ` · evidence ${pctOf(s.evidence)} · reasoning ${pctOf(s.reasoning)} · originality ${pctOf(s.originality)} · hype ${pctOf(s.sensationalism)} · bait ${pctOf(s.engagement_bait)}`
+    : '';
 const similarPct = (s: number) => `${Math.round(s * 100)}%`;
 
 /** Is this view rendered as a hidden (collapsed) post? Shared with the controller's tab statistics. */
 export const isCollapsedView = (view: View): boolean =>
-  view.outcome === 'collapse' && !view.revealed && (view.source === 'user' || !view.review);
+  view.outcome === 'collapse' && !view.revealed && (view.source !== 'model' || !view.review);
 
 /** Is this view rendered with the highlight edge? (Review mode only annotates.) */
 export const isHighlightedView = (view: View): boolean => view.outcome === 'highlight' && !view.review;
@@ -146,7 +164,9 @@ export class Presenter {
     const needsBar = collapsed || view.revealed || view.source === 'user' || view.review;
     if (!needsBar) return this.removeHost(post);
 
-    const { root } = this.ensureHost(post);
+    // Inside the post whenever the post itself is still visible, so the bar reads as part of that post rather
+    // than as a caption on the one above. A collapsed post is hidden by CSS, so its bar has to stay outside.
+    const { root } = this.ensureHost(post, !collapsed);
     root.querySelector('.bar')?.remove();
     root.appendChild(this.buildBar(view, collapsed, actions));
   }
@@ -173,15 +193,21 @@ export class Presenter {
     this.hosts.delete(post);
   }
 
-  private ensureHost(post: HTMLElement): { host: HTMLElement; root: ShadowRoot } {
+  private ensureHost(post: HTMLElement, inside: boolean): { host: HTMLElement; root: ShadowRoot } {
     const existing = this.hosts.get(post);
-    if (existing && existing.host.isConnected) return existing;
+    if (existing && existing.host.isConnected) {
+      // A collapse/expand can flip where the bar belongs: keep the same host, move it.
+      if (inside && existing.host.parentElement !== post) post.prepend(existing.host);
+      else if (!inside && existing.host.nextElementSibling !== post) post.before(existing.host);
+      return existing;
+    }
     const host = this.doc.createElement('div');
     host.setAttribute('data-signal-bar', '');
     const root = host.attachShadow({ mode: 'closed' });
     roots.set(host, root);
     this.attachStyles(root);
-    post.insertAdjacentElement('beforebegin', host);
+    if (inside) post.prepend(host);
+    else post.insertAdjacentElement('beforebegin', host);
     const entry = { host, root };
     this.hosts.set(post, entry);
     return entry;
@@ -222,7 +248,12 @@ export class Presenter {
     };
 
     const bar = el('div', 'bar');
-    const reason = (t: string) => bar.appendChild(el('span', 'reason', t));
+    // The reason is clamped to two lines; the full text stays available on hover (attribute text, never HTML).
+    const reason = (t: string) => {
+      const r = el('span', 'reason', t);
+      r.title = t + whyBreakdown(view.signals);
+      bar.appendChild(r);
+    };
     /**
      * A model verdict copied from a similar post: a second row (outside the 2-line-clamped reason) saying so, with
      * "Judge separately" (or "Judging…" while that is under way). Never on a post you marked: your mark decides.
@@ -247,20 +278,25 @@ export class Presenter {
 
     if (collapsed) {
       bar.classList.add('collapsed');
-      bar.appendChild(el('span', 'label', 'Post collapsed'));
-      reason(view.source === 'user' ? 'You marked this low quality.' : view.reason || 'Low-quality post.');
+      const promoted = view.source === 'promoted';
+      const reasonText = promoted
+        ? 'Promoted by an advertiser.'
+        : view.source === 'user'
+          ? 'You marked this not interesting.'
+          : view.reason || 'Low-quality post.';
+      bar.appendChild(el('span', 'label', promoted ? 'Promoted' : 'Collapsed'));
+      reason(reasonText);
+      bar.title = reasonText;
       bar.appendChild(btn('Show post', a.show));
-      if (view.source === 'model') {
-        bar.appendChild(btn('Worth keeping', a.keep));
-      } else {
-        bar.appendChild(btn('Undo', a.undo));
-      }
+      // One button, always the opposite of the verdict: you can only disagree with Signal.
+      if (view.source === 'model') bar.appendChild(btn('Interested', a.keep));
+      else if (view.source === 'user') bar.appendChild(btn('Undo', a.undo));
       note();
       return bar;
     }
 
     if (view.source === 'user') {
-      bar.appendChild(el('span', 'label', view.outcome === 'collapse' ? 'Marked low quality' : 'Marked worth keeping'));
+      bar.appendChild(el('span', 'label', view.outcome === 'collapse' ? 'Marked not interested' : 'Marked interested'));
       if (view.outcome === 'collapse') bar.appendChild(btn('Hide again', a.hide));
       bar.appendChild(btn('Undo', a.undo));
       return bar;
@@ -271,21 +307,31 @@ export class Presenter {
       bar.appendChild(el('span', 'label', expanded ? 'Signal would collapse this' : 'Collapsed by Signal'));
       reason(view.reason);
       bar.appendChild(btn(expanded ? 'Hide' : 'Hide again', a.hide));
-      bar.appendChild(btn('Worth keeping', a.keep));
+      bar.appendChild(btn('Interested', a.keep));
       note();
       return bar;
     }
 
-    // Review mode, model kept the post: no annotation text, just a quiet way to mark it low quality.
-    // The verdict and reason stay available on hover and to screen readers.
+    // Review mode, model kept the post: no annotation text, just the verdict on screen and a quiet way to mark it
+    // as something you did not want. The full reason stays on hover and in the accessible name.
     if (view.outcome === 'keep') {
       bar.classList.add('quiet');
       note(); // on the left of the quiet row
-      const summary = keptSummary(view);
-      const b = btn('Low quality', a.lowQuality);
-      b.title = summary; // attribute text, never parsed as HTML
-      b.setAttribute('aria-label', `Mark low quality. ${summary}`);
-      bar.appendChild(b);
+      const summary = keptSummary(view) + whyBreakdown(view.signals);
+      const pct = view.confidence !== undefined ? ` ${Math.round(view.confidence * 100)}%` : '';
+      const VETO_TEXT: Record<Veto, string> = {
+        confidence: '',
+        substance: ' · evidence/reasoning too strong',
+        'no-noise': ' · no noise signal',
+      };
+      const veto = view.veto ? VETO_TEXT[view.veto] : '';
+      const why = el('span', 'why', view.modelDecision && view.modelDecision !== 'keep' ? `kept · model said ${view.modelDecision}${pct}${veto}` : `kept${pct}`);
+      why.title = summary;
+      bar.appendChild(why);
+      const not = btn('Not interested', a.lowQuality);
+      not.title = summary; // attribute text, never parsed as HTML
+      not.setAttribute('aria-label', `Mark not interested. ${summary}`);
+      bar.appendChild(not);
       return bar;
     }
 
@@ -295,8 +341,9 @@ export class Presenter {
     const verdict = view.outcome === 'collapse' ? 'would collapse' : view.outcome;
     bar.appendChild(el('span', 'label', `Signal: ${verdict}${pct}`));
     reason(view.reason);
-    if (view.outcome === 'highlight') bar.appendChild(btn('Low quality', a.lowQuality));
-    else bar.appendChild(btn('Worth keeping', a.keep));
+    // The opposite of the verdict again: confirm a highlight is noise, or rescue a collapse.
+    if (view.outcome === 'highlight') bar.appendChild(btn('Not interested', a.lowQuality));
+    else bar.appendChild(btn('Interested', a.keep));
     note();
     return bar;
   }

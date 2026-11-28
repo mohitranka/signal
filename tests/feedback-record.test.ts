@@ -17,7 +17,7 @@ function setup() {
   const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, http: { fetchImpl: fetchImpl as any, sleep: async () => {}, maxRetries: 0 } });
   const feedback = new FeedbackStore(kv);
   const handle = createHandler({ service, settings, cache, feedback, stats, notifyTabs: vi.fn() });
-  const ready = settings.save({ model: 'openai/gpt-4o-mini', apiKey: 'k', endpoint: 'https://api.example.com/v1' });
+  const ready = settings.save({ model: 'openai/gpt-4o-mini', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1' });
   return { kv, settings, service, feedback, handle, ready };
 }
 

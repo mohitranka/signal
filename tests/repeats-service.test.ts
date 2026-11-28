@@ -59,7 +59,7 @@ function setup(rule: Rule = defaultRule) {
     repeats,
     http: { fetchImpl: fetchImpl as any, sleep: async () => {}, maxRetries: 0 },
   });
-  const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1', concurrency: 3 });
+  const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1', concurrency: 3 });
   const fpOf = (text: string) => fingerprint(prepareInput({ text }));
   const ask = async (text: string, waiter = 'tab-1', opts?: { noRepeat?: boolean }): Promise<ClassifyResult> => {
     await ready;

@@ -164,13 +164,25 @@ describe('in-feed bar text contrast (finding G)', () => {
     expect(rules.some((r) => r.selectors.some((s) => s.startsWith('.bar.quiet .note:')))).toBe(false);
   });
 
-  it('quiet button: no border or fill at rest; --surface fill and --neutral border on hover and focus; focus ring kept', () => {
+  // A quiet row is quiet through its label and spacing only. Its pill is the same pill as everywhere else: shrinking
+  // or lightening it made the one control the user needs ("Not interested") the hardest thing to see and hit.
+  it('quiet button: the identical pill as every other bar button; hover and focus only darken the border', () => {
     const rules = parseCss(BAR);
-    expect(cascade(rules, QUIET, 'light')).toMatchObject({ background: 'transparent', 'border-color': 'transparent' });
+    const pill = cascade(rules, ['button'], 'light');
+    const quiet = cascade(rules, QUIET, 'light');
+    expect(pill).toMatchObject({ background: 'var(--surface)', color: 'var(--strong)', 'font-size': '12px' });
+    for (const prop of ['background', 'color', 'font-size', 'font-weight', 'padding']) {
+      expect([prop, quiet[prop]]).toEqual([prop, pill[prop]]);
+    }
+    // No rule re-sizes, recolours or re-fills the quiet pill.
+    for (const r of rules) {
+      if (!r.selectors.some((s) => s.startsWith('.bar.quiet button'))) continue;
+      for (const prop of ['font-size', 'font-weight', 'padding', 'color', 'background', 'background-color', 'opacity']) {
+        expect([r.selectors, prop, r.decls[prop]]).toEqual([r.selectors, prop, undefined]);
+      }
+    }
     for (const state of [':hover', ':focus-visible']) {
-      expect(cascade(rules, [...QUIET, `.bar.quiet button${state}`], 'light')).toMatchObject({
-        color: 'var(--strong)', background: 'var(--surface)', 'border-color': 'var(--neutral)',
-      });
+      expect(cascade(rules, [...QUIET, `.bar.quiet button${state}`], 'light')).toMatchObject({ 'border-color': 'var(--neutral)' });
     }
     expect(cascade(rules, ['button:focus-visible'], 'light')).toMatchObject({ outline: '2px solid var(--focus)' });
   });

@@ -14,8 +14,8 @@ Design rule: **a wrongly hidden good post costs more than a missed bad one.** An
 |---|---|
 | Extension builds and loads as MV3 | Builds (`dist/`). **Not yet loaded into a real Chrome by me**: no browser was available to the build environment. |
 | LinkedIn selectors | Written from public reference implementations and hand-made fixtures. **Not verified against a live feed.** Expect to touch `src/adapter/linkedin.ts` on first use. |
-| Automated tests | 552 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
-| Classification quality with a real LLM | **Not measured.** No API key/model was available to the build. Only a keyword baseline was run (below). Run `npm run eval` before trusting active mode. |
+| Automated tests | 589 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
+| Classification quality | Measured on the synthetic dev set with Jev (below): 0% wrongly hidden at Balanced, 95.8% of noise caught. **Not measured on a real feed.** Run `npm run eval` before trusting Active mode. |
 | Browser-level E2E smoke test | **Not done.** See "Known limitations". |
 
 ## Install
@@ -29,86 +29,81 @@ npm run build          # outputs dist/
 
 1. Open `chrome://extensions`, enable **Developer mode**.
 2. **Load unpacked** → select the `dist/` folder.
-3. Pin the Signal icon, open it, expand **LLM provider** (next section).
-4. Open `https://www.linkedin.com/feed/`. It starts in **Review mode**: posts Signal would collapse or highlight get a thin annotation (`Signal: would collapse 93%` plus the reason), posts it would keep get only a faint **Low quality** button (hover it for the verdict), and nothing is hidden.
-5. Use review mode for a few days, correct mistakes with **Low quality / Worth keeping**, then open **Your corrections** in the popup to see how each sensitivity would have treated the posts you corrected. Switch to **Active** when the numbers (and the "would collapse" annotations) are ones you agree with.
+3. Pin the Signal icon, open it, expand **Model**: choose a provider preset, paste the API key, **Save**, then **Test connection** (next section).
+4. Open `https://www.linkedin.com/feed/`. It starts in **Review mode**: posts Signal would collapse or highlight get a thin annotation at the top of that post (`Signal: would collapse 93%` plus the reason), posts it would keep get only a faint `kept 90%` line (hover it for the verdict). Each post you have not marked offers one button, always the opposite of the verdict — **Interested** on a post Signal would hide, **Not interested** on one it would keep — so you can only disagree; nothing is hidden except promoted posts (an advert still gets a "Promoted · Show post" bar).
+5. Use review mode for a few days, correct mistakes with **Not interested / Interested**, then open **Your corrections** in the popup to see how each sensitivity would have treated the posts you corrected. Switch to **Active** when the numbers (and the "would collapse" annotations) are ones you agree with.
 
-After code changes: `npm run build`, then click reload on the extension card. `npm run dev` rebuilds on change.
+After code changes: `npm run build`, then click reload on the extension card. `npm run dev` rebuilds on change. In an unpacked build the popup also shows a small **Reload** button that reloads the extension **and** every open LinkedIn tab (reloading the extension alone leaves the old content script orphaned in each tab, so the feed goes silent). It is hidden in a packed build.
 
 **If `npm ci` fails with `404 Not Found`** for a package version, run `npm run check-lock`. It checks every lockfile entry against your configured registry and says which versions are missing, whether your registry looks **behind** this lockfile (a lagging mirror or snapshot; the usual cause), and whether any integrity hash differs from the registry's (a possible supply-chain problem: do not install until that is explained). If the registry is behind, point npm at an up-to-date registry, which keeps the lockfile's integrity checks: `npm ci --registry=https://registry.npmjs.org/` (or refresh your mirror). Only as a last resort, in a throwaway environment: `npm install --no-package-lock --no-save` installs the newest versions in range while skipping the lockfile's pinned versions and integrity checks, so a newly published malicious version could be installed; do not ship, publish or load into your browser a build made this way, and go back to `npm ci` once the registry has caught up. The check needs network access (each request times out after 30 s; change it with `npm run check-lock -- --timeout-ms <ms>`); registries that require authentication are not supported. Over plain `http` to another machine, or with TLS certificate checks switched off (`NODE_TLS_REJECT_UNAUTHORIZED=0`), responses can be forged in transit, so the report starts with a warning and never exits 0.
 
-## LLM setup
+## Model setup
 
-Signal speaks the OpenAI chat-completions protocol (`POST {endpoint}/chat/completions`). You bring the endpoint, model and key. Nothing is preconfigured: the model field starts empty on purpose.
+Signal speaks one protocol: the **System One decision API** (`POST {endpoint}/systemone`). Chat-completions providers
+(OpenRouter, OpenAI, Ollama, vLLM, the local CLI bridge) are **not supported**: the project deliberately kept only the
+decision models, which are faster, cheaper, calibrated, and return typed probabilities instead of generated text.
 
 | Provider | Endpoint | Key | Notes |
 |---|---|---|---|
-| OpenRouter | `https://openrouter.ai/api/v1` | OpenRouter key | Pick any model that follows JSON instructions. |
-| OpenAI | `https://api.openai.com/v1` | API key | **API billing is separate from a ChatGPT subscription**; a subscription gives no API credit. |
-| Ollama (local) | `http://localhost:11434/v1` | leave blank | Run `OLLAMA_ORIGINS='chrome-extension://*' ollama serve` or Ollama may reject the extension's origin. Small local models will be noticeably worse at this task; verify with `npm run eval`. |
-| Other | any OpenAI-compatible base URL | as required | vLLM, LiteLLM, etc. Non-local endpoints must be `https://`. |
-| Local CLI bridge | `http://127.0.0.1:8791/v1` | the token the bridge prints | Classifies with your logged-in **Claude Code** or **Codex** CLI, normally your Claude or ChatGPT **subscription**; see *Local CLI bridge* below. |
+| OpenCode Go | `https://opencode.ai/inference/go/systemone/v1` | OpenCode Console API key | Model `jev-1.14` (or `gemini-decision-1`, `gpt-6-luna-decision`). One request returns the verdict plus the signals the policy uses. Measured: ~0.4 s per post, ~790 input tokens, $0.033 per 1,000 posts at list prices. Signal sends the `x-opencode-session` header Go requires. |
+| TypeSafe | `https://api.typesafe.ai/v1` | TypeSafe API key | The same protocol, direct. Models are `jev-latest` (alias) or versioned `jev-1.14.0` — `jev-1.14` is not a valid id there, unlike on OpenCode Go. Same request shape and price. |
+| Custom | any `…/systemone/v1` | as required | Any deployment that speaks the System One API. |
 
-Click **Save**: Chrome asks permission to contact that host (the extension requests it on demand rather than at install). Then **Test connection**.
+Under *Advanced* you can set a **second provider**: it is used only when the first answers "no credit" or rejects the key (401/403/402 and other 4xx). Rate limits, timeouts and server errors never switch providers, so a busy provider is retried rather than silently billed elsewhere. Its model is reported on the verdict, and its results are cached under its own model name.
 
-Pick a cheap, fast model. Each uncached post sends roughly 0.9–1k input tokens (the instruction prompt is ≈760 tokens; chars/4 estimate) and gets ≈60–120 tokens back. Enter your model's $/1M-token prices in the popup to get a running cost estimate. Results are cached per `(prompt version, model, post content)` so repeated or reshared content is never paid for twice, and changing the model starts fresh. Long posts that are the same template as one already judged (a name, number or emoji swapped) reuse that verdict without a model call; see *Repeated templates* below.
+Click **Save**: Chrome asks permission to contact that host (the extension requests it on demand rather than at install). Then **Test connection**. **Load models** fills the picker with the ids the saved provider offers (still free text, so a model the provider leaves out of its list can be typed); it uses the saved key, so save an endpoint before listing.
 
-## Local CLI bridge (Claude Code / Codex subscription)
+The model is asked **two independent yes/no questions** — "is this confidently low quality?" and "is this notably
+valuable?" — rather than one three-way choice. A choice spreads probability over three options, so on real posts it
+answers "keep 66%, collapse 34%" and no threshold ever fires; the two questions are answered on their own scales, and a
+post can score low on both (the ordinary case).
 
-> **Terms.** Anthropic's and OpenAI's consumer terms may limit automated or programmatic use of a subscription, and the CLIs' own terms may too. They could not be checked from the environment this was built in. Check the current terms; use it at your own discretion.
+The reasons the feed shows are **derived in code** from the verdict and the sub-signals, never written by the model: a
+decision model returns no prose, and a separately asked "reason" could contradict the verdict it explains. Hover a
+verdict to see the numbers behind it (evidence, reasoning, originality, hype, bait).
 
-A small server on your own computer (`bridge/`, Node built-ins only) that answers Signal's requests by running your already logged-in `claude` or `codex` CLI. The bridge never passes an API key; billing is whatever your CLI is logged in with (a subscription, normally).
-
-```bash
-npm run bridge -- --cli claude                  # model defaults to sonnet → serves claude-code/sonnet
-npm run bridge -- --cli codex --model gpt-5     # codex needs --model
-# options: --port 8791  --concurrency 1 (max 4)  --queue 8 (max 64)  --timeout 60 (s, max 300)  --new-token
-```
-
-On the first start it prints a token once (kept in `~/.config/signal-bridge/token`, readable only by you; `%APPDATA%\signal-bridge\token` on Windows). The bridge refuses to start, naming the file or folder and the command that fixes it, if the token file is not yours or others could read or change it, or if its folder or any folder above it could be changed by other users (the same rule as for the CLI below; not checked on Windows). In Signal → **Model**, choose **Local CLI bridge (Claude Code / Codex)** (it sets concurrency 1 and a 90 s timeout), set **Model** to the id the bridge prints (e.g. `claude-code/sonnet`) and paste the token into **Bridge token**; Save, Test connection. The cost tile shows **Plan** (no per-token cost); stored prices are kept for other providers.
-
-What it guarantees (each has tests; `docs/design-bridge.md`):
-- **No tools.** The CLI runs with every built-in tool off, no MCP servers, no project settings, in a fresh empty temporary folder per call, removed afterwards. Before serving anything, the bridge checks the CLI's version and flags, makes one test classification, and runs a **canary**: a post that asks the CLI to read a secret file, list the folder and create a file. If any of that happens, the bridge refuses to start. Expect this from Codex, whose read-only sandbox can still read files: then Codex is unsupported.
-- **No API key from the bridge.** The CLI gets an allow-listed environment: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and every other variable not on the list never reach it. If the CLI itself is logged in with an API key (Codex), or Claude Code's settings supply one (an `apiKeyHelper` or an API key in `~/.claude/settings.json`), that account is billed; the bridge says so at every start. Those settings, and any hooks in them (which would receive each post), are yours, not the bridge's.
-- **Local and Signal-only.** It listens on `127.0.0.1`, checks the `Host` header (DNS rebinding), needs the token (constant-time check), rejects web-page origins and never sends CORS headers, and accepts only Signal's own classification request, rebuilt from Signal's prompt code and compared exactly, so a leaked token cannot use your subscription for anything else. Only the validated classification goes back.
-- **Your CLI, checked, and only while unchanged.** The CLI is looked up only in absolute `PATH` folders that are not npm's `node_modules/.bin` (which `npm run` adds for the project and every parent folder; a match skipped there is shown as a note), and the CLI's own `PATH` is filtered the same way. The CLI file, its symlink, its interpreter (`#!/usr/bin/env node` → the `node` it would run) and every folder up to `/` must be owned by you or root and not writable by others (a sticky folder like `/tmp` only as a parent; group-writable only for your own primary group), or the bridge refuses to start and says which file or folder and why. The path is printed at start. Before each call the bridge checks the CLI is still the same file (path, inode, size, time); after an update it pauses (Signal gets `429` and retries), runs all start-up checks again, and resumes, or stops serving (`503`) if they fail. Not covered: a change in the instant between that check and the start of a call, and what the CLI loads from elsewhere (its packages, its settings). On an Intel Mac, Homebrew's `/usr/local/bin` is group-writable by `admin` and is refused (`chmod g-w /usr/local/bin`, or use the CLI's own installer); on macOS every user's primary group is `staff`, so a `staff`-writable folder passes although other users are in it. Windows: the location is not checked (ACLs).
-- **Post text not kept by the CLI** (the CLI receives every post, and CLIs keep session history). Claude Code must support `--no-session-persistence` (always passed; older versions are refused); Codex gets `-c history.persistence="none"` when it has `-c`. After every call (also failed or timed-out ones) the bridge removes what the CLI kept of it: only entries named after that call's unique temporary folder (Claude: its folder under `~/.claude/projects/`; Codex: its session files under `~/.codex/sessions/`), nothing else. At start (and after a CLI update) it proves this: the test classification carries a random marker, and the bridge searches the CLI's own folders (`~/.claude`, `~/.claude.json`; `~/.codex`; files changed since, at most 2,000 of up to 5 MB) for it. Found (e.g. in Codex's `history.jsonl`, which is shared with your own use and never edited by the bridge) → the bridge refuses to start and names the file; `--keep-session-files` accepts that knowingly and says so on every start. Limits: only the CLI's own folders are searched; a session file exists for a moment between a call and its clean-up; with `--keep-session-files` the files stay until you delete them.
-- **No shell; post text on stdin** (never on the command line, where other local users could see it).
-- **Bounded.** One call at a time by default, a short queue, then `429` with `Retry-After` (Signal retries); a timeout and Signal's cancel kill the CLI's whole process group; output is capped at 1 MB.
-- **Private logs.** One line per request (time, outcome, duration, tokens, queue): never post text, prompts or model output.
-
-Limits: the CLIs' flags and output formats come from their documentation and could not be run here; the bridge checks the flags at every start and refuses to run if one is missing (`bridge/adapters.ts` holds all CLI-specific details). The canary is strong evidence that tools are off, not proof (a model that chose not to use an available tool would pass it); the flags are the primary control. Settings in your own CLI configuration (for example an API-key helper in Claude Code's user settings) are outside the bridge's control. **Windows:** supported only when the CLI is a `.exe` (a `.cmd` shim would need a shell), and a timeout stops the CLI but not processes it started. A start costs about two subscription calls (the test classification and the canary).
-
-Pace (performance review, PB1): each post starts the CLI once (its start-up plus the model call, usually a few seconds), one at a time by default, so posts you scroll past quickly show before their verdict arrives (in Active mode a collapse can land a moment later). To allow two at a time, start the bridge with `--concurrency 2` and set Signal's **Concurrency** to 2 (Model › Advanced); this uses your subscription twice as fast, within its own limits.
-
-Accepted limits (security review of the bridge, B8–B12): **on a shared computer**, while the bridge is not running, another user could listen on its port and receive what Signal sends there (the token and posts); run the bridge only while you use it and rotate the token with `--new-token` if in doubt (B8). A CLI already running when the bridge is killed with `kill -9` finishes on its own (B10). The token is printed once so you can paste it; if your terminal output is logged, rotate it with `--new-token` (B12). Rejected requests are read and discarded for up to 30 s, and connections are not capped: only local processes can connect (B9).
-
-Manual check with the real CLIs (not possible in the build environment):
-1. `npm run bridge -- --cli claude`: the self-test passes, or names the flag or check that failed.
-2. In Signal: the preset, the model id, the token, Save, **Test connection** → "Connected … · via your Claude Code login".
-3. Scroll the feed in Review mode: verdicts arrive, tokens count up, the cost tile says **Plan**, the bridge logs one line per post.
-4. `npm run bridge -- --cli codex --model <model>`: expect either success or a refusal naming the canary check (or the post-text check).
-5. Check how your CLI itself is logged in (its own login status or settings): with a subscription, not an API key, if you want subscription billing.
-6. After a few posts: no `signal-bridge-` entries in `~/.claude/projects` (Claude) or in the session files under `~/.codex/sessions` (Codex).
-7. Time a few posts: the bridge's log shows the seconds per post (the pace above).
+Costs: each uncached post sends roughly 800 input tokens and returns ~120, billed at the model's input price (Jev on Go:
+$0.042/1M, output free). Results are cached per `(prompt version, model, post content)` so repeated or reshared content
+is never paid for twice. Posts are classified several at a time: **Concurrency** (Advanced) is how many requests may be
+in flight at once, default 3, up to 8 — measured on OpenCode Go, three posts took 5.0 s one at a time and 2.4 s in
+parallel. Long posts that are the same template as one already judged (a name, number or emoji swapped) reuse that
+verdict without a model call; see *Repeated templates* below.
 
 ## Using it
 
-- **Popup**: on/off switch and a one-line status; Review / Active and Relaxed / Balanced / Strict as segmented controls (each with a one-line explanation); highlight on/off; **Model** (provider, endpoint, model, key; concurrency, timeout and prices under *Advanced*; Save and Test connection); **This session** (classified, cache hits, repeats, tokens, estimated cost; details on hover; this tab's collapsed/highlighted counts; clear cache); **Your corrections** (below); **Feedback** (list, Export JSONL, Reset). Light and dark follow the system theme.
-- **Your corrections**: for each sensitivity, how many posts you marked *Worth keeping* it would have collapsed (**wrongly hidden**), and how many you marked *Low quality* it would have left up (**missed**), computed locally by the same `decide()` the feed uses and the same `score()` the evaluator uses (`src/corrections.ts`, `src/scoring.ts`). It only scores corrections classified by your current model and prompt version, lists the ones it left out and why (no stored classification, other model, older prompt), and says when a side has fewer than 10 corrections and is too few to judge.
-- **Collapsed post**: a compact bar — "Post collapsed", the reason, **Show post**, **Worth keeping**. After revealing: **Hide again**.
+- **Popup**: on/off switch and the installed version; a green **ON** badge on the toolbar icon in any tab where Signal is actually running (a LinkedIn feed page, with Signal on); Review / Active and Relaxed / Balanced / Strict as segmented controls (each with a one-line explanation); highlight on/off; **Model** (provider preset, endpoint, model picker, key; second provider, concurrency, timeout and prices under *Advanced*; Save and Test connection); **This session** (classified, cache hits, repeats, tokens, estimated cost; details on hover; this tab's collapsed/highlighted counts; clear cache); **Your corrections** (below); **Feedback** (list, Export JSONL, Reset). Light and dark follow the system theme.
+- **Your corrections**: for each sensitivity, how many posts you marked *Interested* it would have collapsed (**wrongly hidden**), and how many you marked *Not interested* it would have left up (**missed**), computed locally by the same `decide()` the feed uses and the same `score()` the evaluator uses (`src/corrections.ts`, `src/scoring.ts`). It only scores corrections classified by your current model and prompt version, lists the ones it left out and why (no stored classification, other model, older prompt), and says when a side has fewer than 10 corrections and is too few to judge.
+- **Collapsed post**: a compact bar — "Collapsed", the reason, **Show post**, **Interested**. After revealing: **Hide again**.
 - **Highlighted post**: a restrained green left edge; hover for the reason. No badges.
 - **Expanded post** ("…more"): judged again on its full text, once (at most 3 re-judgements per post per page load). A post you revealed, or expanded to read (you clicked in it while it was visible), is never hidden by the new verdict (it shows "Signal would collapse this · Hide" instead); text that grows without you (LinkedIn loading it in the background, a script) is re-judged but does not un-hide anything by itself. Your marks still apply, and if the new classification fails the post is left as LinkedIn drew it.
-- **Kept post**: untouched in Active mode; in Review mode, only a faint **Low quality** button (verdict and reason on hover) so you can still record posts the model missed.
+- **Kept post**: untouched in Active mode; in Review mode a faint line — `kept 90%`, or `kept · model said collapse 62%` when the policy vetoed a collapse — plus **Interested** and **Not interested**, so feedback goes both ways on every post. The reason and the signal breakdown stay on hover.
 - **Repeated templates**: a post of **40+ words** whose text closely matches (estimated similarity ≥ 0.85) a post the model already judged, for the same model and prompt version, reuses that verdict instead of calling the model, so template posts ("Thrilled to announce I've joined {Company}…", "{N} lessons from hiring {N} people…") are judged once and consistently. Matching is local: a MinHash signature of 3-word chunks after removing emoji, turning every number into one token and URLs into `url` (`src/shared/similarity.ts`). Chunks are hashed with SipHash-2-4 under a random key created for your install and kept only in the service worker's storage, so nobody else can compute your signatures or craft a post to match one exactly (a genuinely near-identical post can still match; see the design notes). It is deliberately conservative: a verdict is copied only from a post the model judged itself (never from another copy, never from your marks), never when a similar post was judged a **highlight** (its substance may be in the very numbers that are ignored), and never when similar posts got different verdicts; if a similar post is still waiting for the model, the new one waits for that answer. Shorter posts only ever match exactly. Measured on the fixture set (`npm run eval -- --file eval/repeats.jsonl --mode repeats`): all 7 template families held together, 0 of 8 hard negatives matched, 0 matched pairs with different labels. Measured match rate for a swapped single-word name: ~61% at 40 words, ~95% at 50, ~100% from 60 (a two-word name: ~8% at 40 words, where it is genuinely below the threshold, ~82% at 60, ~100% at 80); swapped numbers and emoji always match. The signature has 256 values (16 bits each), so posts whose exact similarity is just below the threshold are rarely matched by chance (~2% at 0.80) and clear repeats are rarely missed (~0.5% at 0.90). A copied verdict shows a second line, *≈ Same template as a post judged earlier · Judge separately* (similarity on hover); **Judge separately** asks the model about that post (one call) and keeps it visible if you had revealed or were reading it. A post you marked, revealed or are reading is never changed by a match, and a post that already has its own verdict is re-judged by the model (not matched) when its text grows. Turn it off under **Model › Advanced › Recognise repeated templates** (applies on Save). The popup counts **repeats** separately from cache hits.
-- **Feedback** is stored only in this browser (`chrome.storage.local`), one entry per correction (`fb:<fingerprint>`; feedback saved by older versions in a single map is migrated automatically on first use, in ~1 MB steps so it fits within Chrome's 10 MB storage quota, without losing entries; the migration runs in the background, so the popup and the feed work immediately; if there is not enough room, older entries keep working from the old map and the migration finishes on a later start), keyed by content fingerprint, applies instantly (also to identical reshares), and each override has **Undo**. "Low quality" collapses even in Review mode. Nothing is uploaded or used for training.
+- **Feedback** is stored only in this browser (`chrome.storage.local`), one entry per correction (`fb:<fingerprint>`; feedback saved by older versions in a single map is migrated automatically on first use, in ~1 MB steps so it fits within Chrome's 10 MB storage quota, without losing entries; the migration runs in the background, so the popup and the feed work immediately; if there is not enough room, older entries keep working from the old map and the migration finishes on a later start), keyed by content fingerprint, applies instantly (also to identical reshares), and each override has **Undo**. "Not interested" collapses even in Review mode. Nothing is uploaded or used for training.
 - **Export** writes `signal-feedback.jsonl` in the same format the evaluator reads, so your corrections become your personal test set. Each correction carries the classification it corrected (`classification`, `model`, `prompt_version`), so `npm run eval -- --file signal-feedback.jsonl --mode stored` re-scores it with no API calls. A correction on a copied verdict also carries `repeat_of` (the judged post's content fingerprint) and `repeat_similarity`; "Your corrections" and `--mode stored` count those separately. Feedback saved by older versions has no stored classification: it still shows, exports (as before) and can be re-classified with `--mode llm`, but the popup and `--mode stored` leave it out and say so.
 
 | Sensitivity | Collapse when model confidence ≥ | Intent |
 |---|---|---|
-| Relaxed | 0.95 | only the clearest noise |
-| Balanced (default) | 0.85 | confident noise only |
-| Strict | 0.70 | more aggressive, more false positives |
+| Relaxed | 0.70 | only the clearer noise |
+| Balanced (default) | 0.60 | calibrated on a real feed |
+| Strict | 0.50 | more aggressive, more false positives |
+
+These are calibrated on **102 posts of a real `/feed/foryou/`** (one Jev call each), because a real feed's posts score far
+lower on the model's confidence than synthetic ones (median 0.65): at 0.60 it hides 22 of 102 posts — all recruitment,
+vendor marketing, milestones and engagement bait, no technical or analytical post — and highlight precision holds at
+0.60. Raising the collapse threshold back to 0.8 hides only 6 of those 102. The trade-off on the synthetic eval is
+visible below (2.8–5.6% of substantive posts wrongly hidden at Balanced); on the real feed the same setting produced no
+wrongly hidden technical post in the sample.
+
+**Advanced → Collapse at ≥ %** overrides the sensitivity with an explicit threshold (50–99%). It is the knob for a feed
+with little obvious noise: every point you lower buys more hides and more mistakes, and the popup's *Your corrections*
+still reports against the three presets. Empty means "use the sensitivity".
+
+Highlights need 0.60 as well: below that, certification launches and customer-event posts get highlighted.
+
+On top of the model's confidence, one signal rule applies at every sensitivity: **sensationalism ≥ 0.90 or engagement
+bait ≥ 0.90 collapses the post outright**, whatever the model thought. On both eval splits that catches 20 of 24 noise
+posts with zero substantive posts wrongly hidden, and it is what catches hyped announcements the decision model rates
+only ~55% "confidently low quality" (it gives such posts credit for explaining a mechanism).
 
 These numbers are *starting points*, not calibrated probabilities. On top of the threshold, a collapse is vetoed if the model's own evidence/reasoning scores are high, and requires positive noise signals (see `src/policy.ts`).
 
@@ -118,9 +113,9 @@ These numbers are *starting points*, not calibrated probabilities. On top of the
 |---|---|
 | `storage` | settings, API key, classification cache, repeated-template signatures, feedback, session stats |
 | host `https://www.linkedin.com/*` | run the content script; find LinkedIn tabs to notify and read per-tab stats |
-| *optional* hosts `https://*/*`, `http://localhost/*`, `http://127.0.0.1/*` | requested **only** for the one LLM host you enter, when you press Save |
+| *optional* host `https://*/*` | requested **only** for the provider hosts you enter (first and second provider), when you press Save |
 
-What leaves your machine: for each classified post, the post text, any reshared text, and link-preview title/description, sent to the endpoint you configured with your key. Nothing else: no author names, profile data, comments, cookies, messages, or page content. Truncation limits: 3,000 / 1,500 / 200 / 400 characters. A long post is sent first with the text LinkedIn shows before "…more"; if its text grows (you expand it), the longer text is sent once more, within the same limits and at most 3 times per post per page load. There is no other network traffic, no analytics, no remote code. With the **local CLI bridge**, the same post data goes to the bridge on your computer and from there to your CLI (and its provider); the CLI could keep it in its own session history, which the bridge removes after each call and checks at start (*Local CLI bridge*).
+What leaves your machine: for each classified post, the post text, any reshared text, and link-preview title/description, sent to the endpoint you configured with your key. Nothing else: no author names, profile data, comments, cookies, messages, or page content. Truncation limits: 3,000 / 1,500 / 200 / 400 characters. A long post is sent first with the text LinkedIn shows before "…more"; if its text grows (you expand it), the longer text is sent once more, within the same limits and at most 3 times per post per page load. There is no other network traffic, no analytics, no remote code.
 
 **Threat model for the API key.** The key is kept in `chrome.storage.local`, which Chrome does **not** encrypt. It is read only by the service worker; the content script (which runs beside LinkedIn's scripts) is blocked from the storage area and from every settings API, and the popup never receives the key back. This protects against the LinkedIn page and a bug in content-script code. It does **not** protect against malware or another user with access to your Chrome profile, a malicious extension with debugging access, or someone with your unlocked machine. Use a key with a spend limit.
 
@@ -136,13 +131,12 @@ See [`docs/architecture-decision.md`](docs/architecture-decision.md) for researc
 
 ```
 src/adapter/linkedin.ts      all LinkedIn selectors (repair here)
-src/classifier/              prompt, strict parser, OpenAI-compatible client, queue
+src/classifier/              decision-API request/parse, client, queue
 src/policy.ts                verdict + sensitivity → collapse / keep / highlight
 src/background/              service worker: cache, repeat index, settings, feedback, stats, handlers
 src/shared/similarity.ts     repeated-template signatures (cleanup, shingles, MinHash)
 src/content/                 controller (observers, dedup, overrides) + presenter (DOM)
 src/popup/                   settings UI
-bridge/                      local CLI bridge (npm run bridge): server, runner, self-test
 eval/                        datasets, metrics, runner, keyword baseline
 tests/                       vitest + jsdom, DOM fixtures
 ```
@@ -157,7 +151,7 @@ npm run typecheck
 SIGNAL_TEST_SLOW_HASH=60 npm test   # same suite with fingerprinting slowed by 60 ms, as on a loaded machine
 ```
 
-Covered: extraction (classic and SDUI fixtures, comments excluded, reshares, link previews, promoted posts, no DOM mutation), dynamic insertion and infinite scroll, deduplication, DOM-node recycling, placeholder cleanup, caching and eviction, parser and malformed model output, API failures/timeouts/rate limits/retries/cancellation, settings persistence, key isolation between content script and popup, overrides and undo, reversible collapse, highlight rendering, fail-open behaviour, route gating, prompt-injection and HTML-injection handling, dataset integrity and metrics, feedback records (validation, legacy entries), the corrections report and its shared-code guarantees (same `score()` in popup and eval, popup bundle free of Node built-ins), the popup UI, export → `--mode stored` round trip, and the eval CLI run offline with network access blocked, the content-script boundary (input re-validation, verdict/fingerprint checks, feedback cap, closed shadow root with trusted clicks only, control-character handling), and re-judging on "…more" (growth in both layouts, in pieces and in reshared text; unchanged, shrinking and unrelated changes ignored; late results dropped; per-sender cancel; revealed/expanded/marked posts; trusted-click rule and re-judge cap; fail-open), checked against deliberately broken code (mutation runs); and repeated templates (signature cleanup and limits, the fixture-set quality check, index scoping/eviction/persistence/no-text, copying rules and no-chaining, waiting for similar in-flight requests with per-sender cancel, noRepeat handling, note row and Judge separately, the four "don't change what the user did" protections, copied-verdict corrections, export and eval); the popup's width and text contrast (WCAG AA computed from the stylesheets, light and dark; real-browser checks in `docs/mockups/finding-f/` and `docs/mockups/finding-g/`); and the local CLI bridge, against fake `claude`/`codex` CLIs that record what they receive (Signal-only requests, token file, Host/Origin/CORS, queue and cancel, no shell, stdin only, scrubbed environment, empty folder, process-group kill, output cap, self-test and canary, logs without post text, the built `npm run bridge` end to end, and the popup preset).
+Covered: extraction (classic and SDUI fixtures, comments excluded, reshares, link previews, promoted posts, no DOM mutation), dynamic insertion and infinite scroll, deduplication, DOM-node recycling, placeholder cleanup, caching and eviction, parser and malformed model output, API failures/timeouts/rate limits/retries/cancellation, settings persistence, key isolation between content script and popup, overrides and undo, reversible collapse, highlight rendering, fail-open behaviour, route gating, prompt-injection and HTML-injection handling, dataset integrity and metrics, feedback records (validation, legacy entries), the corrections report and its shared-code guarantees (same `score()` in popup and eval, popup bundle free of Node built-ins), the popup UI, export → `--mode stored` round trip, and the eval CLI run offline with network access blocked, the content-script boundary (input re-validation, verdict/fingerprint checks, feedback cap, closed shadow root with trusted clicks only, control-character handling), and re-judging on "…more" (growth in both layouts, in pieces and in reshared text; unchanged, shrinking and unrelated changes ignored; late results dropped; per-sender cancel; revealed/expanded/marked posts; trusted-click rule and re-judge cap; fail-open), checked against deliberately broken code (mutation runs); and repeated templates (signature cleanup and limits, the fixture-set quality check, index scoping/eviction/persistence/no-text, copying rules and no-chaining, waiting for similar in-flight requests with per-sender cancel, noRepeat handling, note row and Judge separately, the four "don't change what the user did" protections, copied-verdict corrections, export and eval); the popup's width and text contrast (WCAG AA computed from the stylesheets, light and dark; real-browser checks in `docs/mockups/finding-f/` and `docs/mockups/finding-g/`); and the decision API (request shape, typed answers, reasons derived from the verdict, TypeSafe endpoints, the second provider).
 
 ## Evaluation
 
@@ -177,14 +171,21 @@ Reports collapse precision and recall, **false-positive rate on substantive post
 Datasets: `eval/dev.jsonl` (60) for tuning and `eval/test.jsonl` (60) held out; 120 synthetic posts across AI hype, doomposting, reasoned AI criticism, engineering, incidents, research, management, economics, politics, philosophy, science, careers, motivation, bait, announcements, promotions, personal reflections, short insights, long-but-empty posts, and 20 adversarial rows (e.g. dense jargon with no insight; plain-spoken excellent argument; careful pessimism; benchmarked product launch; polished useful post; sloppy valuable post).
 **All rows are synthetic and were labeled by the same agent that wrote the extension; they are not independent human ground truth.** Treat results as a regression/sanity suite, not a measure of how Signal behaves on your real feed. To add real examples, put rows in JSONL: `{"id","source":"manual","label":"collapse|keep|highlight","text", "also_ok":[…]?}` or use the popup's feedback export.
 
-**Results so far (keyword baseline only; no LLM has been evaluated):**
+**Results (Jev 1.14 on OpenCode Go, 2026-11-28).** Both splits, Balanced sensitivity, no tuning after the test run:
 
-| split | sensitivity | collapse precision | collapse recall | false-positive rate | highlights |
-|---|---|---|---|---|---|
-| dev | balanced | 100% (10/10) | 41.7% | 0% | none produced |
-| test | balanced | 100% (7/7) | 29.2% | 0% | none produced |
+| split | collapse precision | collapse recall | false-positive rate (substantive) | highlight precision / recall |
+|---|---|---|---|---|
+| dev (60) | 96.0% (24/25) | 100% | 2.8% (1) | 100% / 61.1% |
+| test (60) | 92.0% (23/25) | 95.8% | 5.6% (2) | 100% / 50.0% |
 
-The baseline is a conservative lexical scorer written for comparison, not tuned on test (though its author had read dev). It shows the ceiling of a cheap approach: it never wrongly hides, but it misses 58–71% of the noise and cannot highlight anything. That is the gap the LLM classifier has to close; whether it does, and at what false-positive rate, is **unmeasured**.
+At Strict, one substantive post is wrongly hidden (2.8%) and collapse recall reaches 100%. Latency p50 ≈ 370 ms, p95 ≈ 500 ms,
+787 input / 118 output tokens per post, ≈$0.033 per 1,000 posts at list prices. The keyword baseline is kept for comparison
+(`--mode baseline`); it never wrongly hides but misses 58–71% of the noise and cannot highlight.
+
+**All rows are synthetic and were labeled by the same agent that wrote the extension; they are not independent human
+ground truth.** Treat these as a regression/sanity suite, not a measure of how Signal behaves on your real feed. To add real
+examples, put rows in JSONL: `{"id","source":"manual","label":"collapse|keep|highlight","text", "also_ok":[…]?}` or use the
+popup's feedback export.
 
 ## Known limitations
 
@@ -198,8 +199,8 @@ The baseline is a conservative lexical scorer written for comparison, not tuned 
 - Long posts are first judged on the text LinkedIn shows before "…more". When you expand one, Signal judges the full text once more (one extra LLM call per expanded post; expanding again after "…see less" reuses that verdict). It reacts only to the post's text growing, so relies on the adapter's selectors like everything else.
 - Exported feedback keeps only the post text (not the reshared text or link preview the model also saw), so re-classifying an export with `--mode llm` can differ from what the extension saw. `--mode stored` and the popup use the stored classification and are not affected.
 - "Your corrections" counts are only as good as your corrections: they are a small, self-selected sample (you mostly correct what you notice), not an unbiased error rate.
-- Promoted posts are skipped, not hidden.
+- **Promoted posts are hidden in every mode** (a compact "Promoted · Show post" bar; no model call, and their text is never sent). This is the one thing Review mode hides, because an advert is not a verdict about content. Detection is the word "Promoted" in the post's own markup, so a post that says it is promoted without being an ad is treated as one.
 - Cache is capped at 2,000 entries (oldest evicted). A service-worker kill can lose up to ~2 s of cache writes.
 - Layout can shift when a verdict lands for a post already on screen.
-- The model's `confidence` is a self-report and is not calibrated; the thresholds are guesses until you evaluate them.
-- Using the extension may violate LinkedIn's terms (above). The local CLI bridge has its own terms note and limits (*Local CLI bridge*).
+- The decision model's `confidence` is a probability from its own API, not a guarantee; the sensitivity thresholds are still starting points until you tune them against your corrections.
+- Using the extension may violate LinkedIn's terms (above).

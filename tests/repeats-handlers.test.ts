@@ -23,7 +23,7 @@ describe('handlers for repeated templates (T7)', () => {
     const fetchImpl = vi.fn(async () => chatResponse(modelJson(noise())));
     const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, repeats, http: { fetchImpl: fetchImpl as any, sleep: async () => {}, maxRetries: 0 } });
     const handle = createHandler({ service, settings, cache, feedback: new FeedbackStore(kv), stats, repeats, notifyTabs: vi.fn() });
-    await settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1' });
+    await settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1' });
     const input = prepareInput({ text: announce() });
     const fp = await fingerprint(input);
     return { kv, repeats, service, handle, input, fp, sig: signature(input, PUBLIC_TEST_KEY)! };
@@ -92,7 +92,7 @@ describe('repeated templates: what a content script can and cannot do (T7)', () 
     const fetchImpl = vi.fn(async () => chatResponse(modelJson(noise())));
     const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, repeats, http: { fetchImpl: fetchImpl as any, sleep: async () => {}, maxRetries: 0 } });
     const handle = createHandler({ service, settings, cache, feedback: new FeedbackStore(kv), stats, repeats, notifyTabs: vi.fn() });
-    await settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1' });
+    await settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1' });
     return { repeats, handle, fetchImpl };
   }
 

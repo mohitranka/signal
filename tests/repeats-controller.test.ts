@@ -17,8 +17,8 @@ const SETTLE_MS = 30;
 const ANCHOR = fpFor('anchor');
 const NOTE = 'Same template as a post judged earlier';
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
-  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/v1', model: 'm',
-  concurrency: 3, timeoutMs: 30000, jsonMode: true, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
+  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/systemone/v1', model: 'm',
+  concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
 });
 
 const TEXT = {
@@ -115,7 +115,9 @@ const expandReplace = (urn: string, t: { short: string; rest: string }) => {
   textSpan(urn).textContent = t.short + t.rest;
 };
 const barOf = (urn: string) => {
-  const host = post(urn).previousElementSibling as HTMLElement | null;
+  const host =
+    post(urn).querySelector<HTMLElement>(':scope > [data-signal-bar]') ??
+    (post(urn).previousElementSibling as HTMLElement | null);
   return host?.hasAttribute('data-signal-bar') ? shadowRootOf(host)!.querySelector<HTMLElement>('.bar') : null;
 };
 const noteOf = (urn: string) => barOf(urn)?.querySelector<HTMLElement>('.note') ?? null;
@@ -144,7 +146,7 @@ describe('showing a copied verdict', () => {
     await settled();
     expect(hidden('1')).toBe(true);
     expect(noteOf('1')!.textContent).toBe(`${NOTE} · Judge separately`);
-    expect(buttonsOf('1')).toEqual(['Show post', 'Worth keeping', 'Judge separately']);
+    expect(buttonsOf('1')).toEqual(['Show post', 'Interested', 'Judge separately']);
   });
 
   it('Review, copied "would collapse": annotation plus the note, nothing hidden (state 5)', async () => {
@@ -164,7 +166,7 @@ describe('showing a copied verdict', () => {
     await settled();
     expect(barOf('1')!.classList.contains('quiet')).toBe(true);
     expect(noteOf('1')!.textContent).toBe(`${NOTE} · Judge separately`);
-    expect(buttonsOf('1')).toEqual(['Judge separately', 'Low quality']);
+    expect(buttonsOf('1')).toEqual(['Judge separately', 'Not interested']);
   });
 
   it('Active, copied keep: nothing shown, like any kept post', async () => {
@@ -198,7 +200,7 @@ describe('"Judge separately"', () => {
     expect(h.ownCalls()).toHaveLength(1);
     expect(h.ownCalls()[0]).toMatchObject({ type: 'classify', fp: await fpOf(TEXT.copiedBait), input: { text: TEXT.copiedBait }, noRepeat: true });
     expect(noteOf('1')!.textContent).toBe(`${NOTE} · Judging…`);
-    expect(buttonsOf('1')).toEqual(['Show post', 'Worth keeping']);
+    expect(buttonsOf('1')).toEqual(['Show post', 'Interested']);
     expect(hidden('1')).toBe(true); // the copied verdict stays until the answer arrives
 
     release();
@@ -206,7 +208,7 @@ describe('"Judge separately"', () => {
     expect(h.ownCalls()).toHaveLength(1);
     expect(hidden('1')).toBe(true); // the model also says collapse
     expect(noteOf('1')).toBeNull();
-    expect(buttonsOf('1')).toEqual(['Show post', 'Worth keeping']);
+    expect(buttonsOf('1')).toEqual(['Show post', 'Interested']);
   });
 
   it('asks even though the page already knows a (copied) verdict for this text', async () => {
@@ -324,7 +326,7 @@ describe('protecting what you did', () => {
     const h = harness();
     await h.controller.start();
     await settled();
-    click('1', 'Worth keeping');
+    click('1', 'Interested');
     await flush();
     const fb = h.sent.find((m) => m.type === 'setFeedback') as Extract<BackgroundMessage, { type: 'setFeedback' }>;
     expect(fb.classified).toMatchObject({ classification: noise(0.95), model: 'm', promptVersion: PROMPT_VERSION, repeatOf: { fp: ANCHOR, similarity: 0.92 } });

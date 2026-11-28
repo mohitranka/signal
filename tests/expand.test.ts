@@ -17,8 +17,8 @@ import { cls, gem, noise } from './helpers';
 
 const SETTLE_MS = 30;
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
-  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/v1', model: 'm',
-  concurrency: 3, timeoutMs: 30000, jsonMode: true, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
+  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/systemone/v1', model: 'm',
+  concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
 });
 
 // Cut-off and full texts. The fake model judges by content, like the real one.
@@ -128,7 +128,9 @@ const pageGrow = (urn: string, extra: string) => void textSpan(urn).append(docum
 const collapseText = (urn: string, t: { short: string }) => void (textSpan(urn).textContent = t.short);
 
 const barOf = (urn: string) => {
-  const host = post(urn).previousElementSibling as HTMLElement | null;
+  const host =
+    post(urn).querySelector<HTMLElement>(':scope > [data-signal-bar]') ??
+    (post(urn).previousElementSibling as HTMLElement | null);
   return host?.hasAttribute('data-signal-bar') ? shadowRootOf(host)!.querySelector<HTMLElement>('.bar') : null;
 };
 const barButtons = (urn: string) => Array.from(barOf(urn)?.querySelectorAll('button') ?? []).map((b) => b.textContent);
@@ -318,10 +320,10 @@ describe('never hidden behind your back', () => {
     await settled();
     expect(hidden('bait')).toBe(false);
     expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Signal would collapse this');
-    expect(barButtons('bait')).toEqual(['Hide', 'Worth keeping']);
+    expect(barButtons('bait')).toEqual(['Hide', 'Interested']);
     click('bait', 'Hide');
     expect(hidden('bait')).toBe(true);
-    expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Post collapsed');
+    expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Collapsed');
   });
 
   it('a post you revealed stays revealed when the full text also rates collapse', async () => {
@@ -334,19 +336,19 @@ describe('never hidden behind your back', () => {
     expect(h.calls()).toHaveLength(4);
     expect(hidden('gem')).toBe(false);
     expect(barOf('gem')!.querySelector('.label')!.textContent).toBe('Collapsed by Signal');
-    expect(barButtons('gem')).toEqual(['Hide again', 'Worth keeping']);
+    expect(barButtons('gem')).toEqual(['Hide again', 'Interested']);
   });
 
   it('a marked post is not re-judged, and the mark still applies after expansion', async () => {
     const h = harness();
     await h.controller.start();
     await settled();
-    click('gem', 'Worth keeping'); // collapsed cut-off post, marked worth keeping
+    click('gem', 'Interested'); // collapsed cut-off post, marked worth keeping
     expandReplace('gem', GEM);
     await settled();
     expect(h.calls()).toHaveLength(3);
     expect(hidden('gem')).toBe(false);
-    expect(barOf('gem')!.querySelector('.label')!.textContent).toBe('Marked worth keeping');
+    expect(barOf('gem')!.querySelector('.label')!.textContent).toBe('Marked interested');
   });
 
   it('a mark made after expansion is saved under the first-seen text and applies after a reload', async () => {
@@ -355,7 +357,7 @@ describe('never hidden behind your back', () => {
     await settled();
     expandReplace('bait', BAIT);
     await settled();
-    click('bait', 'Worth keeping');
+    click('bait', 'Interested');
     const fb = h.sent.filter((m) => m.type === 'setFeedback').pop() as any;
     expect(fb.fp).toBe(await fpOf(BAIT.short));
     expect(fb.sample).toBe(BAIT.short + BAIT.rest);
@@ -369,7 +371,7 @@ describe('never hidden behind your back', () => {
     await again.controller.start();
     await settled();
     expect(again.calls()).toHaveLength(0);
-    expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Marked worth keeping');
+    expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Marked interested');
   });
 
   it('an expanded, marked post keeps its mark when the model changes (same post, re-read)', async () => {
@@ -378,18 +380,18 @@ describe('never hidden behind your back', () => {
     await settled();
     expandReplace('bait', BAIT);
     await settled();
-    click('bait', 'Worth keeping');
+    click('bait', 'Interested');
     const before = h.calls().length;
     h.set({ model: 'another-model' });
     await h.controller.onSettingsChanged();
     await settled();
-    expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Marked worth keeping');
+    expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Marked interested');
     expect(h.calls().slice(before).some((c) => c.input.text.includes('We closed our Q3'))).toBe(false);
   });
 
   it('regression guard: lowering the sensitivity after a reveal leaves no bar', async () => {
     document.body.innerHTML = feed(classicPost('n', 'Everyone says this, nobody does it. Agree? Comment below.'));
-    const h = harness({ sensitivity: 'strict' }, () => noise(0.8)); // collapses at strict only
+    const h = harness({ sensitivity: 'strict' }, () => noise(0.6)); // collapses at strict (0.50) but not relaxed (0.70)
     await h.controller.start();
     await settled();
     click('n', 'Show post');
@@ -476,13 +478,13 @@ describe('F4: "revealed" only means something in Active mode', () => {
     h.set({ mode: 'review' });
     await h.controller.onSettingsChanged();
     expect(label('gem')).toBe('Signal: would collapse 95%');
-    expect(barButtons('gem')).toEqual(['Worth keeping']);
+    expect(barButtons('gem')).toEqual(['Interested']);
     expect(hidden('gem')).toBe(false);
     h.set({ mode: 'active' });
     await h.controller.onSettingsChanged();
     expect(hidden('gem')).toBe(false); // not re-hidden behind your back
     expect(label('gem')).toBe('Collapsed by Signal');
-    expect(barButtons('gem')).toEqual(['Hide again', 'Worth keeping']);
+    expect(barButtons('gem')).toEqual(['Hide again', 'Interested']);
   });
 
   it('the same for a post you expanded', async () => {
@@ -505,11 +507,11 @@ describe('F4: "revealed" only means something in Active mode', () => {
     const h = harness({ mode: 'review' });
     await h.controller.start();
     await settled();
-    click('bait', 'Low quality');
+    click('bait', 'Not interested');
     expect(hidden('bait')).toBe(true);
     click('bait', 'Show post');
     expect(hidden('bait')).toBe(false);
-    expect(label('bait')).toBe('Marked low quality');
+    expect(label('bait')).toBe('Marked not interested');
     expect(barButtons('bait')).toEqual(['Hide again', 'Undo']);
   });
 });
@@ -547,7 +549,7 @@ describe('tab count ("This tab: N collapsed, M highlighted") counts what is actu
     await h.controller.start();
     await settled();
     expect(stats(h)).toEqual({ collapsed: 0, highlighted: 0 }); // review mode hides and highlights nothing by itself
-    click('plain', 'Low quality');
+    click('plain', 'Not interested');
     expect(stats(h).collapsed).toBe(1);
     click('plain', 'Show post');
     expect(stats(h).collapsed).toBe(0);
@@ -579,7 +581,7 @@ describe('E1: "you are reading it" must come from you', () => {
     await settled();
     expect(h.calls()).toHaveLength(4); // still re-judged on the longer text...
     expect(hidden('gem')).toBe(true); // ...but not un-hidden
-    expect(barOf('gem')!.querySelector('.label')!.textContent).toBe('Post collapsed');
+    expect(barOf('gem')!.querySelector('.label')!.textContent).toBe('Collapsed');
   });
 
   it('a hidden post whose full text turns out fine reappears (the model says so, not the growth)', async () => {
@@ -599,7 +601,7 @@ describe('E1: "you are reading it" must come from you', () => {
     pageGrow('bait', BAIT.rest);
     await settled();
     expect(hidden('bait')).toBe(true);
-    expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Post collapsed');
+    expect(barOf('bait')!.querySelector('.label')!.textContent).toBe('Collapsed');
   });
 
   it('a scripted (untrusted) click does not count', async () => {

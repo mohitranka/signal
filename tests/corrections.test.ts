@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as evalLib from '../eval/lib';
 import * as scoring from '../src/scoring';
-import { ParseError, coerceClassification, parseClassification, parseRecord } from '../src/classifier/parse';
+import { ParseError, coerceClassification, parseRecord } from '../src/classifier/parse';
 import {
   MIN_PER_SIDE,
   correctionReport,
@@ -69,10 +69,6 @@ describe('classification validation', () => {
     for (const bad of [null, 'x', [], { decision: 'nope', confidence: 0.5 }, { decision: 'keep', confidence: 2 }, { decision: 'keep' }]) {
       expect(() => coerceClassification(bad)).toThrow(ParseError);
     }
-  });
-
-  it('parseClassification still accepts raw model text', () => {
-    expect(parseClassification('```json\n' + JSON.stringify(gem()) + '\n```')).toEqual(gem());
   });
 
   it('parseRecord accepts a well-formed record and returns a clean copy', () => {
@@ -146,8 +142,8 @@ describe('correctionReport', () => {
   it('counts, per sensitivity, worth-keeping posts that would be collapsed and low-quality posts that would stay', () => {
     const r = correctionReport(partitionCorrections(items, target).included);
     expect(r.rows).toEqual([
-      { sensitivity: 'relaxed', wronglyHidden: 1, missed: 2 },
-      { sensitivity: 'balanced', wronglyHidden: 2, missed: 2 },
+      { sensitivity: 'relaxed', wronglyHidden: 2, missed: 1 },
+      { sensitivity: 'balanced', wronglyHidden: 2, missed: 1 },
       { sensitivity: 'strict', wronglyHidden: 2, missed: 1 },
     ]);
     expect(r.keptTotal).toBe(3);
@@ -229,8 +225,8 @@ describe('corrections on copied verdicts are counted separately (T10)', () => {
     const r = correctionReport(partitionCorrections(withCopied, target).included);
     expect(r.copiedTotal).toBe(2);
     expect(r.rows).toEqual([
-      { sensitivity: 'relaxed', wronglyHidden: 2, missed: 3, copiedWronglyHidden: 1, copiedMissed: 1 },
-      { sensitivity: 'balanced', wronglyHidden: 3, missed: 3, copiedWronglyHidden: 1, copiedMissed: 1 },
+      { sensitivity: 'relaxed', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1 },
+      { sensitivity: 'balanced', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1 },
       { sensitivity: 'strict', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1 },
     ]);
     expect(r.keptTotal).toBe(4);

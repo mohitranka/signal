@@ -1,9 +1,10 @@
 import { ClassifierError, classifyPost, type ClientDeps } from '../classifier/client';
+import { listModels } from '../classifier/models';
 import { PROMPT_VERSION } from '../classifier/prompt';
 import { AbortedError, TaskQueue } from '../classifier/queue';
 import { configProblem } from '../shared/settings';
 import { REPEAT_THRESHOLD, signature, similarity, type Signature } from '../shared/similarity';
-import type { Classification, ClassifyResult, PostInput, RepeatOf, Settings } from '../shared/types';
+import type { Classification, ClassifyResult, ErrorKind, PostInput, RepeatOf, Settings } from '../shared/types';
 import type { RepeatIndex } from './repeatIndex';
 import type { CacheStore, StatsStore } from './store';
 
@@ -55,6 +56,12 @@ export interface Ticket {
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
 const ABORTED: ClassifyResult = { ok: false, kind: 'aborted', message: 'Cancelled.' };
+
+/**
+ * Errors that mean "this provider will not serve this account": a rejected key, no credit, or an endpoint that refuses
+ * the request. Rate limits, timeouts, server errors and cancellations are not moved to the second provider.
+ */
+const FALLBACK_KINDS: ReadonlySet<ErrorKind> = new Set(['auth', 'config']);
 
 /** Orchestrates cache lookup, request dedup/queueing, the HTTP client, and statistics. */
 export class ClassifyService {
@@ -193,7 +200,7 @@ export class ClassifyService {
 
     // Signed with the install's secret key (security S2), kept with the index.
     const sig = this.deps.repeats ? signature(input, await this.deps.repeats.key()) : null;
-    if (!sig) return this.callModel(settings, key, input, sig, tk);
+    if (!sig) return this.ask(settings, fp, key, input, sig, tk);
 
     // Registered before any further await, so a similar request arriving right after this one can find it.
     let settle!: (c: Classification | null) => void;
@@ -213,7 +220,7 @@ export class ClassifyService {
           return { ok: true, ...copied, cached: true, model: settings.model, promptVersion: PROMPT_VERSION };
         }
       }
-      const result = await this.callModel(settings, key, input, sig, tk);
+      const result = await this.ask(settings, fp, key, input, sig, tk);
       if (result.ok) verdict = result.classification;
       return result;
     } finally {
@@ -289,6 +296,38 @@ export class ClassifyService {
     return { classification: best.c, repeatOf: { fp: best.fp, similarity: round2(best.similarity) } };
   }
 
+  /** Ask this provider, then (only when it refuses the account) the second one. */
+  private async ask(settings: Settings, fp: string, key: string, input: PostInput, sig: Signature | null, tk: Ticket): Promise<ClassifyResult> {
+    const result = await this.callModel(settings, key, input, sig, tk);
+    if (result.ok || !this.canFallBack(settings, result.kind)) return result;
+    const second = await this.modelOnly(this.backupSettings(settings), fp, input, tk);
+    return second.ok ? second : result;
+  }
+
+  /** Is a second provider configured and worth trying for this failure? */
+  private canFallBack(s: Settings, kind: ErrorKind): boolean {
+    return !!s.backupEndpoint && !!s.backupModel && s.backupEndpoint !== s.endpoint && FALLBACK_KINDS.has(kind);
+  }
+
+  /** The same install's settings pointed at the second provider (its own key, model and endpoint). */
+  private backupSettings(s: Settings): Settings {
+    return { ...s, endpoint: s.backupEndpoint ?? '', model: s.backupModel ?? '', apiKey: s.backupApiKey ?? '' };
+  }
+
+  /**
+   * One model call under one provider: its own cache entry and its own queue key, no copied verdicts. Used for the
+   * second provider, where a copy from the first would mix two models' judgement.
+   */
+  private async modelOnly(settings: Settings, fp: string, input: PostInput, tk: Ticket): Promise<ClassifyResult> {
+    const key = `${PROMPT_VERSION}|${settings.model}|${fp}`;
+    const hit = await this.deps.cache.get(key);
+    if (hit) {
+      await this.deps.stats.bump({ cacheHits: 1 });
+      return { ok: true, classification: hit, cached: true, model: settings.model, promptVersion: PROMPT_VERSION };
+    }
+    return this.callModel(settings, key, input, null, tk);
+  }
+
   /** Ask the model (deduplicated per key by the queue). A successful verdict is cached and, with a signature, indexed. */
   private async callModel(settings: Settings, key: string, input: PostInput, sig: Signature | null, tk: Ticket): Promise<ClassifyResult> {
     const waiter = tk.waiter;
@@ -330,6 +369,21 @@ export class ClassifyService {
       await this.deps.stats.bump({ failures: 1 });
       if (e instanceof ClassifierError) return { ok: false, kind: e.kind, message: e.message };
       return { ok: false, kind: 'network', message: (e as Error).message };
+    }
+  }
+
+  /** The provider's model ids, for the popup's picker. Read-only: no cache, statistics or queue involved. */
+  async listModels(): Promise<{ ok: true; models: string[] } | { ok: false; message: string }> {
+    const settings = await this.deps.loadSettings();
+    try {
+      const models = await listModels(
+        { endpoint: settings.endpoint, apiKey: settings.apiKey, timeoutMs: settings.timeoutMs },
+        { fetchImpl: this.deps.http?.fetchImpl },
+      );
+      if (!models.length) return { ok: false, message: 'The provider returned no models.' };
+      return { ok: true, models };
+    } catch (e) {
+      return { ok: false, message: e instanceof ClassifierError ? e.message : (e as Error).message };
     }
   }
 

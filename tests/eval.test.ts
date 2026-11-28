@@ -56,8 +56,8 @@ describe('metrics', () => {
     expect(m.failures).toBe(1);
   });
   it('responds to sensitivity', () => {
-    const p = [{ row: row('x', 'collapse'), classification: noise(0.8) }];
-    expect(score(p, 'relaxed').collapsedCount).toBe(0);
-    expect(score(p, 'strict').collapsedCount).toBe(1);
+    const p = [{ row: row('x', 'collapse'), classification: noise(0.65) }];
+    expect(score(p, 'relaxed').collapsedCount).toBe(0); // relaxed 0.70
+    expect(score(p, 'strict').collapsedCount).toBe(1); // strict 0.50
   });
 });

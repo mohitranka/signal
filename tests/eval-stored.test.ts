@@ -94,8 +94,8 @@ describe('npm run eval -- --mode stored', () => {
     expect(out).toContain(`group model=m prompt=${PROMPT_VERSION}: 6 rows`);
     expect(out).toMatch(new RegExp(`group model=other prompt=${PROMPT_VERSION}: 1 rows?`));
     // Same numbers the popup shows (see tests/corrections.test.ts for the derivation).
-    expect(out).toContain('relaxed hidden 1/3 missed 2/3');
-    expect(out).toContain('balanced hidden 2/3 missed 2/3');
+    expect(out).toContain('relaxed hidden 2/3 missed 1/3');
+    expect(out).toContain('balanced hidden 2/3 missed 1/3');
     expect(out).toContain('strict hidden 2/3 missed 1/3');
     expect(out).toMatch(/too few to judge/i);
     expect(out).toContain('left out (no stored classification): 1');

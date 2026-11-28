@@ -24,7 +24,7 @@ const TEXT = {
 async function setup(opts: { concurrency?: number; repeats?: boolean } = {}) {
   const g = gatedKV();
   const settings = new SettingsStore(g.kv);
-  await settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1', concurrency: opts.concurrency ?? 3 });
+  await settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1', concurrency: opts.concurrency ?? 3 });
   const holds: { marker: string; released: boolean; waiting: (() => void)[] }[] = [];
   const signals: { body: string; signal: AbortSignal }[] = [];
   // Like real fetch: rejects with AbortError when its signal is aborted. Answers held while a hold matches.

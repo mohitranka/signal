@@ -60,17 +60,24 @@ export interface Settings {
   apiKey: string;
   concurrency: number;
   timeoutMs: number;
-  /** Send response_format=json_object. Auto-disabled per request if the provider rejects it. */
-  jsonMode: boolean;
   /** Optional USD per 1M tokens, used only for the cost estimate in the popup. */
   inputPricePerM: number | null;
   outputPricePerM: number | null;
   /** Recognise repeated templates: reuse a verdict for a long post that closely matches one the model judged. */
   repeats: boolean;
+  /** Overrides the sensitivity's collapse threshold (0.5–0.99). null = use the preset. */
+  collapseConfidence?: number | null;
+  /**
+   * Optional second provider, used only when the first says it has no credit or rejects the key (see fallback.ts).
+   * Empty endpoint = off. Its key is stored like the first one: never sent anywhere but its own host.
+   */
+  backupEndpoint?: string;
+  backupModel?: string;
+  backupApiKey?: string;
 }
 
 /** Settings as exposed to content scripts and the popup: the API key never leaves the background. */
-export type PublicSettings = Omit<Settings, 'apiKey'> & { hasApiKey: boolean };
+export type PublicSettings = Omit<Settings, 'apiKey' | 'backupApiKey'> & { hasApiKey: boolean; hasBackupKey?: boolean };
 
 export type ErrorKind =
   | 'config'
@@ -145,6 +152,7 @@ export type PopupMessage =
   | { type: 'getSettings' }
   | { type: 'saveSettings'; patch: Partial<Settings> }
   | { type: 'testConnection' }
+  | { type: 'listModels' }
   | { type: 'getStats' }
   | { type: 'listFeedback' }
   | { type: 'clearFeedback' }

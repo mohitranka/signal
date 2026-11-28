@@ -3,14 +3,14 @@ import { linkedinAdapter } from '../src/adapter/linkedin';
 import { FeedController } from '../src/content/controller';
 import { Presenter, shadowRootOf } from '../src/content/presenter';
 import type { BackgroundMessage, Classification, ClassifyResult, PublicSettings, Verdict } from '../src/shared/types';
-import { classicPost, feed } from './fixtures/feed';
+import { classicPost, feed, promotedExtra } from './fixtures/feed';
 import { fingerprint, prepareInput } from '../src/shared/post';
 import { gem, noise, cls } from './helpers';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
 
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
-  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/v1', model: 'm',
-  concurrency: 3, timeoutMs: 30000, jsonMode: true, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
+  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/systemone/v1', model: 'm',
+  concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
 });
 
 const POSTS = {
@@ -114,7 +114,7 @@ describe('active mode', () => {
     expect(plain!.attributes.length).toBe(Array.from(plain!.attributes).filter((a) => !a.name.startsWith('data-signal')).length);
     expect(plain!.hasAttribute('data-signal-hidden') || plain!.hasAttribute('data-signal')).toBe(false);
     expect(bars()).toHaveLength(1);
-    expect(barText()).toContain('Post collapsed');
+    expect(barText()).toContain('Collapsed');
 
     clickInBar('Show post');
     expect(hype!.hasAttribute('data-signal-hidden')).toBe(false);
@@ -141,7 +141,7 @@ describe('active mode', () => {
   });
 
   it('sensitivity changes re-render without new LLM calls', async () => {
-    const h = harness({ sensitivity: 'relaxed' }, (t) => (t.includes('AI will destroy') ? noise(0.8) : cls()));
+    const h = harness({ sensitivity: 'relaxed' }, (t) => (t.includes('AI will destroy') ? noise(0.65) : cls()));
     await h.controller.start();
     await settled();
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
@@ -162,21 +162,24 @@ describe('review mode', () => {
     expect(bars().length).toBe(3);
     expect(barText(0)).toContain('would collapse');
     expect(barText(1)).toContain('highlight');
-    // A post the model kept gets only a quiet "Low quality" button; the verdict lives in its tooltip.
+    // A post the model kept gets a quiet "kept N%" line and the "Low quality" button; the reason lives in the tooltip.
     const quiet = shadowRootOf(bars()[2]!)!.querySelector('.bar')!;
     expect(quiet.classList.contains('quiet')).toBe(true);
-    expect(quiet.textContent).toBe('Low quality');
+    expect(quiet.querySelector('.why')!.textContent).toBe('kept 90%');
+    expect(quiet.textContent).toBe('kept 90%Not interested');
     expect(quiet.querySelector('button')!.title).toMatch(/^Kept \(model 90% confident\): /);
   });
 
   it('a post the model called low quality, but not confidently enough to act on, says so in the tooltip (F1)', async () => {
-    // 0.8 is below the balanced collapse threshold (0.85), so the policy keeps the post.
-    const h = harness({ mode: 'review', sensitivity: 'balanced' }, (t) => (t.includes('AI will destroy') ? noise(0.8) : cls()));
+    // 0.58 is below the balanced collapse threshold (0.60), so the policy keeps the post.
+    const h = harness({ mode: 'review', sensitivity: 'balanced' }, (t) => (t.includes('AI will destroy') ? noise(0.58) : cls()));
     await h.controller.start();
     await settled();
     const quiet = shadowRootOf(bars()[0]!)!.querySelector('.bar')!;
     expect(quiet.classList.contains('quiet')).toBe(true);
-    expect(quiet.querySelector('button')!.title).toBe('Kept, although the model rated it low quality (80%): Generic motivation');
+    expect(quiet.querySelector('button')!.title).toBe(
+      'Kept, although the model rated it not worth your attention (58%): Engagement bait: asks for reactions without substance. · evidence 5% · reasoning 5% · originality 10% · hype 50% · bait 70%',
+    );
   });
 
   it('switching to active mode then collapses from cached verdicts', async () => {
@@ -195,7 +198,7 @@ describe('feedback overrides', () => {
     const h = harness();
     await h.controller.start();
     await settled();
-    clickInBar('Worth keeping');
+    clickInBar('Interested');
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
     expect(Object.values(h.feedback)).toEqual(['keep']);
     clickInBar('Undo');
@@ -207,7 +210,7 @@ describe('feedback overrides', () => {
     const h = harness({ mode: 'review' });
     await h.controller.start();
     await settled();
-    clickInBar('Low quality', 2);
+    clickInBar('Not interested', 2);
     expect(posts()[2]!.hasAttribute('data-signal-hidden')).toBe(true);
     const fb = h.sent.find((m) => m.type === 'setFeedback');
     expect(fb).toMatchObject({ verdict: 'collapse', modelDecision: 'keep' });
@@ -217,7 +220,7 @@ describe('feedback overrides', () => {
     const h = harness();
     await h.controller.start();
     await settled();
-    clickInBar('Worth keeping');
+    clickInBar('Interested');
     const fb = h.sent.find((m) => m.type === 'setFeedback') as any;
     expect(fb).toMatchObject({ verdict: 'keep', modelDecision: 'collapse', modelConfidence: noise().confidence });
     expect(fb.classified).toEqual({ classification: noise(), model: 'm', promptVersion: PROMPT_VERSION });
@@ -227,7 +230,7 @@ describe('feedback overrides', () => {
     const h = harness({ mode: 'review' });
     await h.controller.start();
     await settled();
-    clickInBar('Low quality', 2);
+    clickInBar('Not interested', 2);
     const fb = h.sent.find((m) => m.type === 'setFeedback') as any;
     expect(fb.classified).toEqual({ classification: cls(), model: 'm', promptVersion: PROMPT_VERSION });
   });
@@ -239,7 +242,7 @@ describe('feedback overrides', () => {
     h.set({ model: 'm2' });
     await h.controller.onSettingsChanged();
     await settled();
-    clickInBar('Worth keeping');
+    clickInBar('Interested');
     const fb = h.sent.filter((m) => m.type === 'setFeedback').pop() as any;
     expect(fb.classified).toMatchObject({ model: 'm2', promptVersion: PROMPT_VERSION });
   });
@@ -250,18 +253,18 @@ describe('feedback overrides', () => {
     await settled();
     const real = h.send.getMockImplementation()!;
     h.send.mockImplementation((async (m: BackgroundMessage) => (m.type === 'setFeedback' ? { error: 'feedback-full' } : real(m))) as typeof real);
-    clickInBar('Worth keeping');
+    clickInBar('Interested');
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false); // optimistic
     await settled();
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true); // reverted: nothing was saved
-    expect(barText(0)).toContain('Post collapsed');
+    expect(barText(0)).toContain('Collapsed');
   });
 
   it('undo sends no record', async () => {
     const h = harness();
     await h.controller.start();
     await settled();
-    clickInBar('Worth keeping');
+    clickInBar('Interested');
     clickInBar('Undo');
     const undo = h.sent.filter((m) => m.type === 'setFeedback').pop() as any;
     expect(undo.verdict).toBeNull();
@@ -425,5 +428,35 @@ describe('untrusted content', () => {
     await settled();
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
     expect(posts()[0]!.hasAttribute('data-signal')).toBe(false);
+  });
+});
+
+describe('promoted posts', () => {
+  const advert = () => {
+    document.body.innerHTML = feed(classicPost('ad', POSTS.plain, promotedExtra));
+  };
+
+  it('hides an advert in Active mode, without a model call, and can be shown again', async () => {
+    advert();
+    const h = harness({ mode: 'active' });
+    await h.controller.start();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(barText()).toContain('Promoted');
+    expect(h.classifyCalls()).toHaveLength(0);
+    clickInBar('Show post');
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
+  });
+
+  it('hides an advert in Review mode too: no model call, and "Show post" still reverses it', async () => {
+    advert();
+    const h = harness({ mode: 'review' });
+    await h.controller.start();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(barText()).toContain('Promoted');
+    expect(h.classifyCalls()).toHaveLength(0);
+    clickInBar('Show post');
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
   });
 });

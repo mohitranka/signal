@@ -10,11 +10,15 @@ export const cls = (over: Omit<Partial<Classification>, 'signals'> & { signals?:
   signals: { originality: 0.5, evidence: 0.5, reasoning: 0.5, usefulness: 0.5, sensationalism: 0.1, engagement_bait: 0.1, ...over.signals },
 });
 
+/**
+ * These two fixtures carry the reason the decision path derives from their signals (and neutral usefulness, which it
+ * never asks), so a classification that round-trips through the fake API equals the fixture exactly.
+ */
 export const noise = (confidence = 0.95) =>
-  cls({ decision: 'collapse', confidence, reason: 'Generic motivation', signals: { originality: 0.1, evidence: 0.05, reasoning: 0.05, usefulness: 0.1, sensationalism: 0.5, engagement_bait: 0.7 } });
+  cls({ decision: 'collapse', confidence, reason: 'Engagement bait: asks for reactions without substance.', signals: { originality: 0.1, evidence: 0.05, reasoning: 0.05, usefulness: 0.5, sensationalism: 0.5, engagement_bait: 0.7 } });
 
 export const gem = (confidence = 0.9) =>
-  cls({ decision: 'highlight', confidence, reason: 'Original measurements', signals: { originality: 0.9, evidence: 0.9, reasoning: 0.8, usefulness: 0.8, sensationalism: 0.05, engagement_bait: 0.05 } });
+  cls({ decision: 'highlight', confidence, reason: 'Specific, checkable evidence or firsthand experience.', signals: { originality: 0.9, evidence: 0.9, reasoning: 0.8, usefulness: 0.5, sensationalism: 0.05, engagement_bait: 0.05 } });
 
 export const modelJson = (c: Classification) => JSON.stringify(c);
 
@@ -109,8 +113,37 @@ export function memoryKV(opts: { delayMs?: number; quotaBytes?: number } = {}): 
   return kv;
 }
 
-export const chatResponse = (content: string, usage = { prompt_tokens: 100, completion_tokens: 40 }, init: ResponseInit = {}) =>
-  new Response(JSON.stringify({ choices: [{ message: { content } }], usage }), { status: 200, ...init });
+/**
+ * A System One reply carrying the given classification (tests pass `modelJson(fixture)`). Scores are sent as
+ * `signal * 2` on the 0..2 rubric, which the parser maps back exactly. Signature kept for the existing tests.
+ */
+export const chatResponse = (content: string, usage = { prompt_tokens: 100, completion_tokens: 40 }, init: ResponseInit = {}) => {
+  let c: any = {};
+  try {
+    c = JSON.parse(content);
+  } catch {
+    /* malformed fixture: still a well-formed envelope, so the client reports a parse error */
+  }
+  const s = c.signals ?? {};
+  const score = (v: number) => ({ type: 'score', score: v * 2 });
+  return new Response(
+    JSON.stringify({
+      model: 'test',
+      answers: {
+        // Two independent questions, as the real API now asks; chosen so parseSystemOne reproduces decision+confidence.
+        noise: { type: 'noul', noul: c.decision === 'collapse' ? (c.confidence ?? 0.9) : Math.min(0.4, 1 - (c.confidence ?? 0.9)) },
+        standout: { type: 'noul', noul: c.decision === 'highlight' ? (c.confidence ?? 0.9) : Math.min(0.4, 1 - (c.confidence ?? 0.9)) },
+        originality: score(s.originality ?? 0.5),
+        evidence: score(s.evidence ?? 0.5),
+        reasoning: score(s.reasoning ?? 0.5),
+        sensationalism: score(s.sensationalism ?? 0.5),
+        engagement_bait: score(s.engagement_bait ?? 0.5),
+      },
+      usage: { input_tokens: usage.prompt_tokens, output_tokens: usage.completion_tokens },
+    }),
+    { status: 200, ...init },
+  );
+};
 
 /** A stored classification record, as the background keeps it on a feedback entry. */
 export const record = (classification: Classification, model = 'm', promptVersion = 'v1') => ({ classification, model, promptVersion });

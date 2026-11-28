@@ -35,6 +35,8 @@ export interface FeedAdapter {
   findPosts(root: ParentNode): HTMLElement[];
   postId(el: HTMLElement): string | null;
   extract(el: HTMLElement): ExtractedPost | null;
+  /** Is this an advert? Hidden without a model call, and never sent to the model. */
+  isPromoted(el: HTMLElement): boolean;
   /**
    * Could this page change have altered a post's extracted text (its body, reshared text or link preview)?
    * Cheap, and called for every change on the page, so that timestamps, reaction counts and comments are ignored.
@@ -44,7 +46,9 @@ export interface FeedAdapter {
 
 /** Route check for "the main feed". Kept here because it is LinkedIn URL knowledge. */
 export function isFeedRoute(loc: Pick<Location, 'pathname'>): boolean {
-  return /^\/feed\/?$/.test(loc.pathname);
+  // /feed, /feed/, and the feed tabs LinkedIn serves now (/feed/foryou/, /feed/following/).
+  // Deliberately not /feed/update/<id>/: a single post page, not the feed.
+  return /^\/feed(?:\/[^/]+)?\/?$/.test(loc.pathname);
 }
 
 /** Everything extract() reads text from. */
@@ -128,6 +132,8 @@ export const linkedinAdapter: FeedAdapter = {
     }
     return false;
   },
+
+  isPromoted,
 
   extract(el) {
     if (isPromoted(el)) return null;

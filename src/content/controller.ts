@@ -53,6 +53,8 @@ interface PostState {
   rejudged?: number;
   /** "Judge separately" is under way for this fingerprint (the post shows a copied verdict until the answer arrives). */
   judging?: string;
+  /** The adapter recognised an advert: collapsed in Active mode without a model call. */
+  promoted?: boolean;
   visible: boolean;
 }
 
@@ -337,6 +339,13 @@ export class FeedController {
     if (!st || st.status !== 'new' || !this.running) return;
     const extracted = this.d.adapter.extract(el);
     if (!extracted) {
+      // An advert: hidden in Active mode without a model call (and never sent). Review mode leaves it alone.
+      if (this.d.adapter.isPromoted(el)) {
+        st.promoted = true;
+        st.status = 'done';
+        this.render(el);
+        return;
+      }
       st.status = 'skipped';
       return;
     }
@@ -468,19 +477,24 @@ export class FeedController {
   private viewFor(st: PostState): View | null {
     if (!this.settings) return null;
     const review = this.settings.mode === 'review';
+    // Promoted posts are hidden in every mode, including Review: an advert is not a verdict about content, and no
+    // model sees it. The bar's "Show post" keeps it reversible.
+    if (st.promoted) {
+      return { outcome: 'collapse', source: 'promoted', reason: 'Promoted by an advertiser.', review, revealed: st.revealed };
+    }
     const verdict = st.markFp ? this.feedback.get(st.markFp) : undefined;
     if (verdict) {
       return {
         outcome: verdict === 'keep' ? 'keep' : 'collapse',
         source: 'user',
-        reason: verdict === 'keep' ? 'You marked this worth keeping.' : 'You marked this low quality.',
+        reason: verdict === 'keep' ? 'You marked this interesting.' : 'You marked this not interesting.',
         review,
         revealed: st.revealed,
       };
     }
     const c = st.record?.classification;
     if (!c) return null;
-    const r = decide(c, { sensitivity: this.settings.sensitivity, highlightEnabled: this.settings.highlight });
+    const r = decide(c, { sensitivity: this.settings.sensitivity, highlightEnabled: this.settings.highlight, collapseThreshold: this.settings.collapseConfidence });
     // A model verdict never hides a post you revealed, or (Active mode) expanded to read. That only matters when the
     // verdict is collapse: otherwise there is nothing to keep visible, and no "Collapsed by Signal" bar.
     // Only in Active mode: Review mode hides nothing by itself, so it shows its normal annotation (the flags are kept,
@@ -494,6 +508,8 @@ export class FeedController {
       reason: r.reason,
       modelDecision: r.modelDecision,
       confidence: c.confidence,
+      signals: c.signals,
+      ...(r.veto ? { veto: r.veto } : {}),
       review,
       revealed: keptVisible,
       ...(keptVisible ? { visibleBecause } : {}),

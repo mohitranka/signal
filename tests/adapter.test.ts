@@ -66,6 +66,10 @@ describe('linkedin adapter', () => {
   it('only runs on the main feed route', () => {
     expect(isFeedRoute({ pathname: '/feed/' })).toBe(true);
     expect(isFeedRoute({ pathname: '/feed' })).toBe(true);
+    expect(isFeedRoute({ pathname: '/feed/foryou/' })).toBe(true);
+    expect(isFeedRoute({ pathname: '/feed/foryou' })).toBe(true);
+    expect(isFeedRoute({ pathname: '/feed/following/' })).toBe(true);
+    expect(isFeedRoute({ pathname: '/feed/update/urn:li:activity:1/' })).toBe(false);
     expect(isFeedRoute({ pathname: '/in/someone/' })).toBe(false);
     expect(isFeedRoute({ pathname: '/messaging/' })).toBe(false);
   });

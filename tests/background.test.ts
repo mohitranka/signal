@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { badgeText } from '../src/background/badge';
+import { PROMPT_VERSION } from '../src/classifier/prompt';
 import { ClassifyService } from '../src/background/classifyService';
 import { createHandler } from '../src/background/handlers';
 import { CacheStore, FeedbackStore, SettingsStore, StatsStore, emptyStats } from '../src/background/store';
@@ -7,17 +9,60 @@ import { DEFAULT_SETTINGS, configProblem, normalizeSettings, toPublic } from '..
 import { fingerprint, prepareInput } from '../src/shared/post';
 import { chatResponse, cls, fpFor, gem, memoryKV, modelJson, noise } from './helpers';
 
+describe('toolbar badge', () => {
+  const feed = 'https://www.linkedin.com/feed/foryou/';
+  it('says ON only where Signal actually runs', () => {
+    expect(badgeText(feed, true)).toBe('ON');
+    expect(badgeText('https://www.linkedin.com/feed/', true)).toBe('ON');
+    expect(badgeText('https://www.linkedin.com/in/someone/', true)).toBe(''); // not the feed
+    expect(badgeText('https://www.linkedin.com/feed/update/urn:li:activity:1/', true)).toBe('');
+    expect(badgeText('https://example.com/', true)).toBe('');
+    expect(badgeText(undefined, true)).toBe('');
+  });
+
+  it('is empty while Signal is paused, whatever the page', () => {
+    expect(badgeText(feed, false)).toBe('');
+  });
+});
+
 describe('decision policy', () => {
   const opts = (sensitivity: 'relaxed' | 'balanced' | 'strict', highlightEnabled = true) => ({ sensitivity, highlightEnabled });
 
   it('collapse thresholds tighten with sensitivity', () => {
-    const c = noise(0.8);
+    // Calibrated on 102 posts of a real feed: relaxed 0.70, balanced 0.60, strict 0.50.
+    const c = noise(0.55);
     expect(decide(c, opts('relaxed')).outcome).toBe('keep');
     expect(decide(c, opts('balanced')).outcome).toBe('keep');
     expect(decide(c, opts('strict')).outcome).toBe('collapse');
-    expect(decide(noise(0.9), opts('balanced')).outcome).toBe('collapse');
-    expect(decide(noise(0.9), opts('relaxed')).outcome).toBe('keep');
-    expect(decide(noise(0.96), opts('relaxed')).outcome).toBe('collapse');
+    expect(decide(noise(0.62), opts('balanced')).outcome).toBe('collapse');
+    expect(decide(noise(0.68), opts('relaxed')).outcome).toBe('keep');
+    expect(decide(noise(0.72), opts('relaxed')).outcome).toBe('collapse');
+  });
+
+  it('an explicit threshold overrides the sensitivity, and reverts when cleared', () => {
+    expect(decide(noise(0.62), opts('relaxed')).outcome).toBe('keep');
+    expect(decide(noise(0.62), { ...opts('relaxed'), collapseThreshold: 0.6 }).outcome).toBe('collapse');
+    expect(decide(noise(0.62), { ...opts('relaxed'), collapseThreshold: null }).outcome).toBe('keep');
+  });
+
+  it('says which gate overruled a collapse verdict', () => {
+    const shallow = cls({ decision: 'collapse', confidence: 0.5, signals: { sensationalism: 0.6 } });
+    expect(decide(shallow, opts('balanced')).veto).toBe('confidence');
+    const substantive = cls({ decision: 'collapse', confidence: 0.9, signals: { evidence: 0.7, sensationalism: 0.6 } });
+    expect(decide(substantive, opts('balanced')).veto).toBe('substance');
+    const noNoise = cls({ decision: 'collapse', confidence: 0.9, signals: { sensationalism: 0.1, engagement_bait: 0.2, originality: 0.5 } });
+    expect(decide(noNoise, opts('balanced')).veto).toBe('no-noise');
+    expect(decide(noise(0.9), opts('balanced')).veto).toBeUndefined();
+  });
+
+  it('collapses obvious bait whatever the model said about it', () => {
+    // 20/24 noise posts on both eval splits, zero substantive posts wrongly hidden.
+    const bait = cls({ decision: 'keep', confidence: 0.3, signals: { sensationalism: 0.3, engagement_bait: 0.95 } });
+    const hype = cls({ decision: 'keep', confidence: 0.4, signals: { sensationalism: 0.92, engagement_bait: 0.1 } });
+    expect(decide(bait, opts('relaxed')).outcome).toBe('collapse');
+    expect(decide(hype, opts('relaxed')).outcome).toBe('collapse');
+    const near = cls({ decision: 'keep', confidence: 0.9, signals: { sensationalism: 0.85, engagement_bait: 0.1 } });
+    expect(decide(near, opts('relaxed')).outcome).toBe('keep'); // below the bar: leave it to the confidence path
   });
 
   it('never collapses a post the model itself scores as substantive', () => {
@@ -30,9 +75,9 @@ describe('decision policy', () => {
     expect(decide(vague, opts('strict')).outcome).toBe('keep');
   });
 
-  it('highlights only confident highlight verdicts, and only when enabled', () => {
+  it('highlights confident highlight verdicts, and only when enabled', () => {
     expect(decide(gem(0.9), opts('balanced')).outcome).toBe('highlight');
-    expect(decide(gem(0.7), opts('balanced')).outcome).toBe('keep');
+    expect(decide(gem(0.5), opts('balanced')).outcome).toBe('keep');
     expect(decide(gem(0.95), opts('balanced', false)).outcome).toBe('keep');
   });
 
@@ -50,14 +95,18 @@ describe('settings', () => {
   });
   it('normalizes garbage into valid settings', () => {
     const s = normalizeSettings({ mode: 'nuke', sensitivity: 9, concurrency: 999, timeoutMs: 1, endpoint: ' https://x.io/v1/// ', inputPricePerM: -3 });
+    expect(normalizeSettings({ collapseConfidence: 0.62 }).collapseConfidence).toBe(0.62);
+    expect(normalizeSettings({ collapseConfidence: 0.3 }).collapseConfidence).toBeNull();
+    expect(normalizeSettings({ collapseConfidence: 1.2 }).collapseConfidence).toBeNull();
     expect(s).toMatchObject({ mode: 'review', sensitivity: 'balanced', concurrency: 8, timeoutMs: 5000, endpoint: 'https://x.io/v1', inputPricePerM: null });
   });
   it('flags unusable LLM config', () => {
     expect(configProblem({ endpoint: 'nope', model: 'm', apiKey: 'k' })).toMatch(/URL/);
     expect(configProblem({ endpoint: 'http://evil.example/v1', model: 'm', apiKey: 'k' })).toMatch(/https/);
-    expect(configProblem({ endpoint: 'https://a.io/v1', model: '', apiKey: 'k' })).toMatch(/model/i);
-    expect(configProblem({ endpoint: 'https://a.io/v1', model: 'm', apiKey: '' })).toMatch(/key/i);
-    expect(configProblem({ endpoint: 'http://localhost:11434/v1', model: 'm', apiKey: '' })).toBeNull();
+    expect(configProblem({ endpoint: 'https://a.io/systemone/v1', model: '', apiKey: 'k' })).toMatch(/model/i);
+    expect(configProblem({ endpoint: 'https://a.io/systemone/v1', model: 'm', apiKey: '' })).toMatch(/key/i);
+    expect(configProblem({ endpoint: 'https://a.io/v1', model: 'm', apiKey: 'k' })).toMatch(/System One/);
+    expect(configProblem({ endpoint: 'http://localhost:11434/systemone/v1', model: 'm', apiKey: '' })).toBeNull();
   });
   it('persists settings and never exposes the key in the public view', async () => {
     const kv = memoryKV();
@@ -116,7 +165,7 @@ function setup(responses: (() => Response | Promise<Response>)[] | (() => Respon
   const queue = Array.isArray(responses) ? [...responses] : null;
   const fetchImpl = vi.fn(async () => (queue ? queue.shift()!() : (responses as () => Response)()));
   const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, http: { fetchImpl: fetchImpl as any, sleep: async () => {}, maxRetries: 0 } });
-  const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1', ...over });
+  const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1', ...over });
   return { kv, settings, cache, stats, service, fetchImpl, ready };
 }
 
@@ -145,7 +194,7 @@ describe('ClassifyService', () => {
     await t.service.classify('fp', { text: 'x' });
     await t.cache.flush();
     const revived = new CacheStore(t.kv);
-    expect(await revived.get(`v1|m|fp`)).toMatchObject({ decision: 'highlight' });
+    expect(await revived.get(`${PROMPT_VERSION}|m|fp`)).toMatchObject({ decision: 'highlight' });
   });
 
   it('keys the cache by model so switching models re-classifies', async () => {
@@ -173,7 +222,8 @@ describe('ClassifyService', () => {
   });
 
   it('reports malformed model output as a parse failure', async () => {
-    const t = setup(() => chatResponse('lol no json'));
+    // A well-formed envelope with no usable answers: the parser must refuse it rather than invent a verdict.
+    const t = setup(() => new Response(JSON.stringify({ model: 'm', answers: {}, usage: {} }), { status: 200 }));
     await t.ready;
     expect(await t.service.classify('fp', { text: 'x' })).toMatchObject({ ok: false, kind: 'parse' });
   });
@@ -245,5 +295,37 @@ describe('message handlers', () => {
     await h.handle({ type: 'setFeedback', fp: fpFor('b'), verdict: 'keep', sample: 's' }, true);
     await h.handle({ type: 'clearFeedback' }, false);
     expect(await h.feedback.all()).toEqual({});
+  });
+});
+
+describe('second provider (fallback)', () => {
+  const backup = { backupEndpoint: 'https://backup.example.com/v1', backupModel: 'jev-latest', backupApiKey: 'kb' };
+
+  it('moves to the second provider when the first refuses the account, and reports its model', async () => {
+    const t = setup([
+      () => new Response('{"error":{"message":"no credit"}}', { status: 402 }),
+      () => chatResponse(modelJson(gem())),
+    ], backup);
+    await t.ready;
+    const r = await t.service.classify('fb1', { text: 'x' });
+    expect(r).toMatchObject({ ok: true, model: 'jev-latest', cached: false });
+    expect(t.fetchImpl).toHaveBeenCalledTimes(2);
+    const urls = t.fetchImpl.mock.calls.map((c) => String((c as unknown as [string])[0]));
+    expect(urls[0]).toBe('https://api.example.com/systemone/v1/systemone');
+    expect(urls[1]).toBe('https://backup.example.com/v1/systemone');
+  });
+
+  it('does not switch providers on a rate limit or a server error: those are transient', async () => {
+    const t = setup([() => new Response('', { status: 429 })], backup);
+    await t.ready;
+    expect(await t.service.classify('fb2', { text: 'x' })).toMatchObject({ ok: false, kind: 'rate_limit' });
+    expect(t.fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no second provider configured, a refused request stays refused', async () => {
+    const t = setup(() => new Response('', { status: 401 }));
+    await t.ready;
+    expect(await t.service.classify('fb3', { text: 'x' })).toMatchObject({ ok: false, kind: 'auth' });
+    expect(t.fetchImpl).toHaveBeenCalledTimes(1);
   });
 });

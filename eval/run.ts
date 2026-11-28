@@ -55,7 +55,6 @@ async function main() {
         model: process.env.SIGNAL_MODEL ?? '',
         apiKey: process.env.SIGNAL_API_KEY ?? '',
         timeoutMs: 60_000,
-        jsonMode: true,
       };
       if (!cfg.endpoint || !cfg.model) throw new Error('Set SIGNAL_ENDPOINT and SIGNAL_MODEL (and SIGNAL_API_KEY unless local).');
       const queue = new TaskQueue(Number(opt('concurrency') ?? 3));

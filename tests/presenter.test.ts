@@ -13,7 +13,9 @@ const root = () => {
 const bar = () => root()!.querySelector<HTMLElement>('.bar')!;
 const buttons = () => Array.from(bar().querySelectorAll('button')).map((b) => b.textContent);
 
-const view = (over: Partial<View>): View => ({ outcome: 'keep', source: 'model', reason: 'Ordinary post', confidence: 0.72, review: true, revealed: false, ...over });
+const tailsig = ' · evidence 50% · reasoning 50% · originality 50% · hype 10% · bait 10%';
+const signals = { originality: 0.5, evidence: 0.5, reasoning: 0.5, usefulness: 0.5, sensationalism: 0.1, engagement_bait: 0.1 };
+const view = (over: Partial<View>): View => ({ outcome: 'keep', source: 'model', reason: 'Ordinary post', confidence: 0.72, signals, review: true, revealed: false, ...over });
 
 beforeEach(() => {
   document.body.innerHTML = '<div id="feed"><article id="p">post</article></div>';
@@ -22,47 +24,81 @@ beforeEach(() => {
   presenter = new Presenter(document, { isTrusted: () => true });
 });
 
-describe('review mode: a post the model kept gets only a quiet "Low quality" button', () => {
-  it('shows no label and no reason text, just the button', () => {
+describe('where the bar lives: with its post, not between two posts', () => {
+  it('puts a visible post’s bar inside that post, and a collapsed post’s bar outside it', () => {
     presenter.apply(post, view({}), actions());
-    expect(bar().classList.contains('quiet')).toBe(true);
-    expect(buttons()).toEqual(['Low quality']);
-    expect(bar().querySelector('.label, .reason')).toBeNull();
-    expect(bar().textContent).toBe('Low quality');
+    expect(post.firstElementChild?.hasAttribute('data-signal-bar')).toBe(true);
+
+    presenter.apply(post, view({ outcome: 'collapse', review: false }), actions());
+    expect(post.querySelector(':scope > [data-signal-bar]')).toBeNull();
+    expect(post.previousElementSibling?.hasAttribute('data-signal-bar')).toBe(true);
   });
 
-  it('puts the verdict, confidence and reason in the tooltip and accessible name', () => {
+  it('moves the same bar back inside when a collapsed post is shown again', () => {
+    presenter.apply(post, view({ outcome: 'collapse', review: false }), actions());
+    const host = post.previousElementSibling!;
+    presenter.apply(post, view({ outcome: 'collapse', review: false, revealed: true }), actions());
+    expect(post.firstElementChild).toBe(host);
+    expect(document.querySelectorAll('[data-signal-bar]')).toHaveLength(1);
+  });
+});
+
+describe('review mode: a post the model kept gets only a quiet "Low quality" button', () => {
+  it('shows the verdict and percentage, and no reason text', () => {
+    presenter.apply(post, view({}), actions());
+    expect(bar().classList.contains('quiet')).toBe(true);
+    expect(buttons()).toEqual(['Not interested']);
+    expect(bar().querySelector('.label, .reason')).toBeNull();
+    expect(bar().querySelector('.why')!.textContent).toBe('kept 72%');
+    expect(bar().textContent).toBe('kept 72%Not interested');
+  });
+
+  it('says when the model rated it low quality but the policy kept it up, and which gate stopped it', () => {
+    presenter.apply(post, view({ modelDecision: 'collapse', confidence: 0.62, reason: 'Generic' }), actions());
+    expect(bar().querySelector('.why')!.textContent).toBe('kept · model said collapse 62%');
+    presenter.apply(post, view({ modelDecision: 'collapse', confidence: 0.67, veto: 'substance' }), actions());
+    expect(bar().querySelector('.why')!.textContent).toBe('kept · model said collapse 67% · evidence/reasoning too strong');
+    presenter.apply(post, view({ modelDecision: 'collapse', confidence: 0.67, veto: 'no-noise' }), actions());
+    expect(bar().querySelector('.why')!.textContent).toBe('kept · model said collapse 67% · no noise signal');
+  });
+
+  it('puts the verdict, confidence, reason and signal breakdown in the tooltip and accessible name', () => {
     presenter.apply(post, view({}), actions());
     const b = bar().querySelector('button')!;
-    expect(b.title).toBe('Kept (model 72% confident): Ordinary post');
-    expect(b.getAttribute('aria-label')).toBe('Mark low quality. Kept (model 72% confident): Ordinary post');
+    const tip = 'Kept (model 72% confident): Ordinary post · evidence 50% · reasoning 50% · originality 50% · hype 10% · bait 10%';
+    expect(b.title).toBe(tip);
+    expect(b.getAttribute('aria-label')).toBe(`Mark not interested. ${tip}`);
+    expect(bar().querySelector('.why')!.getAttribute('title')).toBe(tip);
   });
 
   it('copes with a missing confidence or reason', () => {
+    const tail = ' · evidence 50% · reasoning 50% · originality 50% · hype 10% · bait 10%';
     presenter.apply(post, view({ confidence: undefined }), actions());
-    expect(bar().querySelector('button')!.title).toBe('Kept: Ordinary post');
+    expect(bar().querySelector('button')!.title).toBe(`Kept: Ordinary post${tail}`);
     presenter.apply(post, view({ reason: '' }), actions());
-    expect(bar().querySelector('button')!.title).toBe('Kept (model 72% confident)');
+    expect(bar().querySelector('button')!.title).toBe(`Kept (model 72% confident)${tail}`);
+    presenter.apply(post, view({ signals: undefined, reason: '' }), actions());
+    expect(bar().querySelector('button')!.title).toBe('Kept (model 72% confident)'); // no signals, no breakdown
   });
 
   // F1: the percentage is the model's confidence in ITS decision, which may not be "keep".
   it('says so when the model leaned low quality but Signal kept the post', () => {
     presenter.apply(post, view({ modelDecision: 'collapse', confidence: 0.8, reason: 'Generic thought leadership' }), actions());
     const b = bar().querySelector('button')!;
-    expect(b.title).toBe('Kept, although the model rated it low quality (80%): Generic thought leadership');
-    expect(b.getAttribute('aria-label')).toBe('Mark low quality. Kept, although the model rated it low quality (80%): Generic thought leadership');
+    expect(b.title).toBe('Kept, although the model rated it not worth your attention (80%): Generic thought leadership' + tailsig);
+    expect(b.getAttribute('aria-label')).toBe('Mark not interested. Kept, although the model rated it not worth your attention (80%): Generic thought leadership' + tailsig);
   });
 
   it('says so when the model rated it a standout but Signal did not highlight it', () => {
     presenter.apply(post, view({ modelDecision: 'highlight', confidence: 0.9, reason: 'Benchmarks with method' }), actions());
-    expect(bar().querySelector('button')!.title).toBe('Kept, although the model rated it a standout (90%): Benchmarks with method');
+    expect(bar().querySelector('button')!.title).toBe('Kept, although the model rated it a standout (90%): Benchmarks with method' + tailsig);
   });
 
   it('an explicit "keep" from the model reads like the default, and a missing confidence drops the percentage', () => {
     presenter.apply(post, view({ modelDecision: 'keep', confidence: 0.9 }), actions());
-    expect(bar().querySelector('button')!.title).toBe('Kept (model 90% confident): Ordinary post');
+    expect(bar().querySelector('button')!.title).toBe('Kept (model 90% confident): Ordinary post' + tailsig);
     presenter.apply(post, view({ modelDecision: 'collapse', confidence: undefined, reason: 'Bait' }), actions());
-    expect(bar().querySelector('button')!.title).toBe('Kept, although the model rated it low quality: Bait');
+    expect(bar().querySelector('button')!.title).toBe('Kept, although the model rated it not worth your attention: Bait' + tailsig);
   });
 
   it('clicking it marks the post low quality, without letting the click reach LinkedIn', () => {
@@ -70,7 +106,7 @@ describe('review mode: a post the model kept gets only a quiet "Low quality" but
     const outside = vi.fn();
     document.getElementById('feed')!.addEventListener('click', outside);
     presenter.apply(post, view({}), a);
-    bar().querySelector('button')!.click();
+    Array.from(bar().querySelectorAll('button')).find((b) => b.textContent === 'Not interested')!.click();
     expect(a.lowQuality).toHaveBeenCalledTimes(1);
     expect(outside).not.toHaveBeenCalled();
   });
@@ -79,7 +115,7 @@ describe('review mode: a post the model kept gets only a quiet "Low quality" but
     const evil = '<img src=x onerror="window.__pwned=1">';
     presenter.apply(post, view({ reason: evil }), actions());
     expect(root()!.querySelector('img')).toBeNull();
-    expect(bar().querySelector('button')!.title).toBe(`Kept (model 72% confident): ${evil}`);
+    expect(bar().querySelector('button')!.title).toBe(`Kept (model 72% confident): ${evil}` + tailsig);
     expect((window as any).__pwned).toBeUndefined();
   });
 
@@ -96,29 +132,36 @@ describe('other bars are unchanged', () => {
     expect(bar().classList.contains('quiet')).toBe(false);
     expect(bar().querySelector('.label')!.textContent).toBe('Signal: would collapse 93%');
     expect(bar().querySelector('.reason')!.textContent).toBe('Engagement bait');
-    expect(buttons()).toEqual(['Worth keeping']);
+    expect(buttons()).toEqual(['Interested']);
 
     presenter.apply(post, view({ outcome: 'highlight', reason: 'Benchmarks', confidence: 0.88 }), actions());
     expect(bar().querySelector('.label')!.textContent).toBe('Signal: highlight 88%');
-    expect(buttons()).toEqual(['Low quality']);
+    expect(buttons()).toEqual(['Not interested']);
   });
 
   it('a post you marked yourself keeps its full bar in review mode', () => {
     presenter.apply(post, view({ source: 'user', reason: 'You marked this worth keeping.' }), actions());
     expect(bar().classList.contains('quiet')).toBe(false);
-    expect(bar().querySelector('.label')!.textContent).toBe('Marked worth keeping');
+    expect(bar().querySelector('.label')!.textContent).toBe('Marked interested');
     expect(buttons()).toEqual(['Undo']);
   });
 
   it('active mode: a collapsed post shows the collapsed bar; a kept post gets no bar at all', () => {
     presenter.apply(post, view({ outcome: 'collapse', review: false, reason: 'Bait' }), actions());
     expect(post.hasAttribute('data-signal-hidden')).toBe(true);
-    expect(bar().querySelector('.label')!.textContent).toBe('Post collapsed');
-    expect(buttons()).toEqual(['Show post', 'Worth keeping']);
+    expect(bar().querySelector('.label')!.textContent).toBe('Collapsed');
+    expect(buttons()).toEqual(['Show post', 'Interested']);
 
     presenter.apply(post, view({ review: false }), actions());
     expect(root()).toBeNull();
     expect(post.hasAttribute('data-signal-hidden')).toBe(false);
+  });
+
+  it('keeps the whole reason reachable when the two-line clamp cuts it off', () => {
+    const long = 'Restates a widely known fact, then asks readers to agree in the comments. '.repeat(3).trim();
+    presenter.apply(post, view({ outcome: 'collapse', review: false, reason: long }), actions());
+    expect(bar().querySelector('.reason')!.getAttribute('title')).toBe(long + tailsig);
+    expect(bar().getAttribute('title')).toBe(long);
   });
 });
 
@@ -129,7 +172,7 @@ describe('a post kept visible because you expanded it', () => {
     expect(post.hasAttribute('data-signal-hidden')).toBe(false);
     expect(bar().querySelector('.label')!.textContent).toBe('Signal would collapse this');
     expect(bar().querySelector('.reason')!.textContent).toBe('Turns into bait');
-    expect(buttons()).toEqual(['Hide', 'Worth keeping']);
+    expect(buttons()).toEqual(['Hide', 'Interested']);
     bar().querySelectorAll('button')[0]!.click();
     expect(a.hide).toHaveBeenCalledTimes(1);
   });
@@ -138,7 +181,7 @@ describe('a post kept visible because you expanded it', () => {
     for (const visibleBecause of ['revealed', undefined] as const) {
       presenter.apply(post, view({ outcome: 'collapse', review: false, revealed: true, ...(visibleBecause ? { visibleBecause } : {}), reason: 'Bait' }), actions());
       expect(bar().querySelector('.label')!.textContent).toBe('Collapsed by Signal');
-      expect(buttons()).toEqual(['Hide again', 'Worth keeping']);
+      expect(buttons()).toEqual(['Hide again', 'Interested']);
     }
   });
 });
@@ -160,11 +203,11 @@ describe('a verdict copied from a similar post (T8)', () => {
 
   /** The five bars that show a model verdict (mockup states 1, 2, 5, 6 and 7). */
   const MODEL_BARS: [string, Partial<View>, string[]][] = [
-    ['Active, collapsed', { outcome: 'collapse', review: false, reason: 'Bait' }, ['Show post', 'Worth keeping', 'Judge separately']],
-    ['Active, revealed', { outcome: 'collapse', review: false, revealed: true, reason: 'Bait' }, ['Hide again', 'Worth keeping', 'Judge separately']],
-    ['Active, expanded to read', { outcome: 'collapse', review: false, revealed: true, visibleBecause: 'expanded', reason: 'Bait' }, ['Hide', 'Worth keeping', 'Judge separately']],
-    ['Review, would collapse', { outcome: 'collapse', review: true, reason: 'Bait', confidence: 0.93 }, ['Worth keeping', 'Judge separately']],
-    ['Review, kept (quiet row)', { outcome: 'keep', review: true }, ['Judge separately', 'Low quality']],
+    ['Active, collapsed', { outcome: 'collapse', review: false, reason: 'Bait' }, ['Show post', 'Interested', 'Judge separately']],
+    ['Active, revealed', { outcome: 'collapse', review: false, revealed: true, reason: 'Bait' }, ['Hide again', 'Interested', 'Judge separately']],
+    ['Active, expanded to read', { outcome: 'collapse', review: false, revealed: true, visibleBecause: 'expanded', reason: 'Bait' }, ['Hide', 'Interested', 'Judge separately']],
+    ['Review, would collapse', { outcome: 'collapse', review: true, reason: 'Bait', confidence: 0.93 }, ['Interested', 'Judge separately']],
+    ['Review, kept (quiet row)', { outcome: 'keep', review: true }, ['Judge separately', 'Not interested']],
   ];
 
   for (const [name, v, expectedButtons] of MODEL_BARS) {
@@ -199,16 +242,16 @@ describe('a verdict copied from a similar post (T8)', () => {
 
   it('the quiet row\'s tooltip mentions the copy', () => {
     presenter.apply(post, view({ outcome: 'keep', review: true, ...repeat(0.88) }), acts());
-    const low = Array.from(bar().querySelectorAll('button')).find((b) => b.textContent === 'Low quality')!;
-    expect(low.title).toBe('Kept (model 72% confident): Ordinary post · Same template as a post judged earlier (88% similar)');
-    expect(low.getAttribute('aria-label')).toBe('Mark low quality. Kept (model 72% confident): Ordinary post · Same template as a post judged earlier (88% similar)');
+    const low = Array.from(bar().querySelectorAll('button')).find((b) => b.textContent === 'Not interested')!;
+    expect(low.title).toBe('Kept (model 72% confident): Ordinary post · Same template as a post judged earlier (88% similar)' + tailsig);
+    expect(low.getAttribute('aria-label')).toBe('Mark not interested. Kept (model 72% confident): Ordinary post · Same template as a post judged earlier (88% similar)' + tailsig);
   });
 
   it('while judging: "Judging…" instead of the button', () => {
     presenter.apply(post, view({ outcome: 'collapse', review: false, reason: 'Bait', ...repeat(0.92, true) }), acts());
     expect(note()!.textContent).toBe(`${NOTE} · Judging…`);
     expect(judgeButton()).toBeUndefined();
-    expect(buttons()).toEqual(['Show post', 'Worth keeping']);
+    expect(buttons()).toEqual(['Show post', 'Interested']);
   });
 
   it('a post you marked shows no note: your mark decides, whatever the verdict behind it', () => {

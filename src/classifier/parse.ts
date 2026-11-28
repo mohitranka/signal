@@ -4,31 +4,8 @@ import { DECISIONS, SIGNAL_NAMES, type Classification, type ClassificationRecord
 
 export class ParseError extends Error {}
 
-function extractJson(raw: string): unknown {
-  const text = raw.trim();
-  const candidates = [text];
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
-  if (fenced?.[1]) candidates.push(fenced[1].trim());
-  const first = text.indexOf('{');
-  const last = text.lastIndexOf('}');
-  if (first !== -1 && last > first) candidates.push(text.slice(first, last + 1));
-  for (const c of candidates) {
-    try {
-      return JSON.parse(c);
-    } catch {
-      /* try next */
-    }
-  }
-  throw new ParseError('Model output is not valid JSON.');
-}
-
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
-
-/** Strictly validate model output. Anything malformed throws ParseError so the caller fails open. */
-export function parseClassification(raw: string): Classification {
-  return coerceClassification(extractJson(raw));
-}
 
 /**
  * Validate an already-parsed object with the same rules as model output, returning a clean copy

@@ -15,8 +15,8 @@ import type { ClassifyResult } from '../src/shared/types';
 import { announce, lessons } from './fixtures/templates';
 import { chatResponse, gatedKV, memoryKV, modelJson, noise, until } from './helpers';
 
-const CLOUD = { endpoint: 'https://cloud.example.com/v1', apiKey: 'OLD-KEY' };
-const LOCAL = { endpoint: 'http://localhost:11434/v1', apiKey: 'NEW-KEY' };
+const CLOUD = { endpoint: 'https://cloud.example.com/systemone/v1', apiKey: 'OLD-KEY' };
+const LOCAL = { endpoint: 'http://localhost:11434/systemone/v1', apiKey: 'NEW-KEY' };
 
 /** Requests waiting for a hold to end. Reads service internals: test-only (absent before the fix, hence `?? 0`). */
 const parked = (s: ClassifyService) => ((s as any).waitingOnHold as number | undefined) ?? 0;
@@ -109,7 +109,7 @@ describe('no model call with replaced settings while a save is being written (fi
     release();
     await saving;
     expect(await pending).toMatchObject({ ok: true, cached: false });
-    expect(t.sent).toEqual(['https://cloud.example.com/v1/chat/completions Bearer OLD-KEY']);
+    expect(t.sent).toEqual(['https://cloud.example.com/systemone/v1/systemone Bearer OLD-KEY']);
   });
 
   it('a toggle (mode only) holds nothing: a request during its write goes out at once', async () => {
@@ -132,7 +132,7 @@ describe('no model call with replaced settings while a save is being written (fi
     release();
     await expect(saving).rejects.toThrow(/quota/i);
     expect(await pending).toMatchObject({ ok: true });
-    expect(t.sent).toEqual(['https://cloud.example.com/v1/chat/completions Bearer OLD-KEY']); // still the stored settings
+    expect(t.sent).toEqual(['https://cloud.example.com/systemone/v1/systemone Bearer OLD-KEY']); // still the stored settings
     expect(parked(t.service)).toBe(0);
   });
 

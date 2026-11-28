@@ -93,11 +93,9 @@ describe('Details (finding J)', () => {
     expect(Array.from(document.querySelectorAll('#statsDetailList li b')).map((b) => b.textContent)).toEqual(['Classified: ', 'Cache hits: ', 'Repeats: ', 'Tokens: ', 'Estimated cost: ']);
   });
 
-  it('no prices, the bridge, and an empty session', async () => {
+  it('no prices and an empty session', async () => {
     await load(base, STATS, { input: null, output: null });
     expect(lines()[4]).toBe('Estimated cost: add $/1M token prices under Model › Advanced');
-    await load({ ...base, endpoint: 'http://127.0.0.1:8791/v1', model: 'claude-code/sonnet' });
-    expect(lines()[4]).toBe('Plan: through your Claude Code login via the local bridge · no per-token estimate (billed as your CLI is set up)');
     await load(base, { classified: 0, httpRequests: 0, failures: 0, cacheHits: 0, repeatHits: 0, promptTokens: 0, completionTokens: 0, totalLatencyMs: 0 });
     expect(lines()[0]).toBe('Classified: 0 posts · 0 HTTP requests');
     expect(lines()[4]).toBe('Estimated cost: $0.00 from your configured prices');

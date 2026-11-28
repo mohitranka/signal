@@ -74,7 +74,7 @@ describe('cancel {fp} message', () => {
     }));
     const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, http: { fetchImpl: fetchImpl as any, sleep: async () => {}, maxRetries: 0 } });
     const handle = createHandler({ service, settings, cache, feedback: new FeedbackStore(kv), stats, notifyTabs: vi.fn() });
-    const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1', concurrency: 1 });
+    const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1', concurrency: 1 });
     const classify = async (text: string) => {
       const input = { text };
       return handle({ type: 'classify', fp: await fingerprint(prepareInput(input)), input }, true);
@@ -146,7 +146,7 @@ describe('E3: interest in a request is tracked per sender', () => {
     }));
     const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, http: { fetchImpl: fetchImpl as any, sleep: async () => {}, maxRetries: 0 } });
     const handle = createHandler({ service, settings, cache, feedback: new FeedbackStore(kv), stats, notifyTabs: vi.fn() });
-    const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1', concurrency: 1 });
+    const ready = settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1', concurrency: 1 });
     const fpOf = (text: string) => fingerprint(prepareInput({ text }));
     const classify = async (text: string, sender: string) => handle({ type: 'classify', fp: await fpOf(text), input: { text } }, true, sender);
     const cancel = async (text: string, sender: string) => handle({ type: 'cancel', fp: await fpOf(text) }, true, sender);

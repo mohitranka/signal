@@ -29,7 +29,7 @@ const defaultRule: Rule = (b) => (b.includes('thrilled to announce') ? noise() :
 async function setup(rule: Rule = defaultRule) {
   const kv = memoryKV();
   const settings = new SettingsStore(kv);
-  await settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/v1' });
+  await settings.save({ model: 'm', apiKey: 'k', endpoint: 'https://api.example.com/systemone/v1' });
   const cache = new CacheStore(kv, 2000, 60_000);
   const repeats = new RepeatIndex(kv, { persistDelayMs: 60_000 });
   const fetchImpl = vi.fn(async (_u: string, init: RequestInit) => chatResponse(modelJson(rule(String(init.body)))));

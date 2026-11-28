@@ -14,10 +14,14 @@
         <p id="statusLine" class="status"></p>
       </div>
     </div>
-    <label class="switch" title="Turn Signal on or off">
-      <input type="checkbox" id="enabled" role="switch" aria-label="Enabled">
-      <span class="track" aria-hidden="true"></span>
-    </label>
+    <div class="header-actions">
+      <span id="version" class="version" title="Installed version"></span>
+      <button id="reloadExt" class="dev-reload" type="button" hidden title="Reload Signal and refresh LinkedIn tabs">Reload</button>
+      <label class="switch" title="Turn Signal on or off">
+        <input type="checkbox" id="enabled" role="switch" aria-label="Enabled">
+        <span class="track" aria-hidden="true"></span>
+      </label>
+    </div>
   </header>
 
   <main>
@@ -49,17 +53,18 @@
       <summary><span class="title">Model</span><span class="chip" id="llmChip"></span></summary>
       <div class="body">
         <label class="input">Provider
-          <select id="preset" aria-describedby="presetHelp">
+          <select id="preset">
             <option value="">Custom</option>
-            <option value="https://openrouter.ai/api/v1">OpenRouter</option>
-            <option value="https://api.openai.com/v1">OpenAI</option>
-            <option value="http://localhost:11434/v1">Ollama (local)</option>
-            <option value="http://127.0.0.1:8791/v1">Local CLI bridge (Claude Code / Codex)</option>
+            <option value="https://opencode.ai/inference/go/systemone/v1">OpenCode Go</option>
+            <option value="https://api.typesafe.ai/v1">TypeSafe</option>
           </select>
         </label>
-        <p class="preset-help" id="presetHelp" hidden>Uses the Claude Code or Codex CLI you are logged in to, through a small server on this computer. Start it with <code>npm run bridge -- --cli claude</code>, then paste the model and token it prints.</p>
         <label class="input">Endpoint<input id="endpoint" type="url" spellcheck="false"></label>
-        <label class="input">Model<input id="model" type="text" spellcheck="false" placeholder="provider/model-name"></label>
+        <label class="input">Model<input id="model" type="text" list="modelOptions" spellcheck="false" placeholder="provider/model-name"></label>
+        <datalist id="modelOptions"></datalist>
+        <div class="actions">
+          <button id="listModels" class="btn" type="button">Load models</button>
+        </div>
         <label class="input"><span id="apiKeyLabel">API key</span><input id="apiKey" type="password" autocomplete="off" spellcheck="false"></label>
         <details class="advanced">
           <summary>Advanced</summary>
@@ -68,6 +73,15 @@
             <label class="input">Timeout (s)<input id="timeoutS" type="number" min="5" max="120"></label>
             <label class="input">$ / 1M input<input id="inputPrice" type="number" min="0" step="any" placeholder="optional"></label>
             <label class="input">$ / 1M output<input id="outputPrice" type="number" min="0" step="any" placeholder="optional"></label>
+            <label class="input">Collapse at ≥ %<input id="collapseThreshold" type="number" min="50" max="99" step="1" placeholder="from sensitivity"></label>
+          </div>
+          <p class="help">An explicit collapse threshold overrides Relaxed / Balanced / Strict. Leave it empty to use the preset. Lower it to see collapses on a feed with little obvious noise; every point you lower buys more hides and more mistakes.</p>
+          <div class="fallback">
+            <p class="field-label">Second provider, used only when the first says no credit or rejects the key</p>
+            <label class="input">Endpoint<input id="backupEndpoint" type="url" spellcheck="false" placeholder="https://api.typesafe.ai/v1"></label>
+            <label class="input">Model<input id="backupModel" type="text" spellcheck="false" placeholder="jev-latest"></label>
+            <label class="input"><span id="backupKeyLabel">API key</span><input id="backupApiKey" type="password" autocomplete="off" spellcheck="false"></label>
+            <p class="help">Leave the endpoint empty for no second provider. Rate limits, timeouts and server errors never switch providers.</p>
           </div>
           <label class="toggle-row setting">
             <span>Recognise repeated templates</span>
