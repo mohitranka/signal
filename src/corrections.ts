@@ -1,7 +1,8 @@
+import { decide } from './policy';
 import { parseRecord } from './classifier/parse';
 import { score, type Prediction, type Row } from './scoring';
 import { isVerdict } from './shared/feedback';
-import type { ClassificationRecord, Decision, FeedbackEntry, Sensitivity } from './shared/types';
+import type { ClassificationRecord, CollapseCause, Decision, FeedbackEntry, Sensitivity } from './shared/types';
 
 /**
  * "Your corrections": replay the user's feedback through the feed's own policy (via score(), shared with eval/)
@@ -38,6 +39,7 @@ const toPrediction = (id: string, label: Decision, rec: ClassificationRecord): P
   row: { id, source: 'user-feedback', label, text: '' },
   classification: rec.classification,
   ...(rec.repeatOf ? { copied: true } : {}),
+  ...(rec.cause ? { cause: rec.cause } : {}),
 });
 
 /** Keep corrections whose classification came from the target model and prompt version; say why the rest were left out. */
@@ -88,6 +90,8 @@ export interface SensitivityRow {
   /** Of those, corrections on verdicts copied from a similar post. Present only when some were (copiedTotal > 0). */
   copiedWronglyHidden?: number;
   copiedMissed?: number;
+  /** Which rule wrongly hid the kept posts at this sensitivity. */
+  wronglyHiddenByCause: Record<CollapseCause | 'unknown', number>;
 }
 
 export interface CorrectionReport {
@@ -98,6 +102,8 @@ export interface CorrectionReport {
   missedMeaningful: boolean;
   /** Corrections on verdicts copied from a similar post (included in the totals above). */
   copiedTotal: number;
+  /** At the current sensitivity's rows: which rule wrongly hid the kept posts. */
+  wronglyHiddenByCause: Record<CollapseCause | 'unknown', number>;
 }
 
 export function correctionReport(included: Prediction[]): CorrectionReport {
@@ -114,10 +120,16 @@ export function correctionReport(included: Prediction[]): CorrectionReport {
   };
   const rows = SENSITIVITIES.map((sensitivity): SensitivityRow => {
     const all = counts(included, sensitivity);
-    if (!copied.length) return { sensitivity, ...all };
+    const byCause: Record<CollapseCause | 'unknown', number> = { fear: 0, hype: 0, noise: 0, unknown: 0 };
+    for (const p of included) {
+      if (p.row.label === 'collapse' || !p.classification) continue;
+      const r = decide(p.classification, { sensitivity, highlightEnabled: true });
+      if (r.outcome === 'collapse') byCause[r.cause ?? 'unknown']++;
+    }
+    if (!copied.length) return { sensitivity, ...all, wronglyHiddenByCause: byCause };
     // Same policy and scorer, applied to the copied subset.
     const cp = counts(copied, sensitivity);
-    return { sensitivity, ...all, copiedWronglyHidden: cp.wronglyHidden, copiedMissed: cp.missed };
+    return { sensitivity, ...all, ...{ copiedWronglyHidden: cp.wronglyHidden, copiedMissed: cp.missed }, wronglyHiddenByCause: byCause };
   });
   return {
     rows,
@@ -126,6 +138,7 @@ export function correctionReport(included: Prediction[]): CorrectionReport {
     hiddenMeaningful: keptTotal >= MIN_PER_SIDE,
     missedMeaningful: lowQualityTotal >= MIN_PER_SIDE,
     copiedTotal: copied.length,
+    wronglyHiddenByCause: rows.find((r) => r.sensitivity === 'balanced')?.wronglyHiddenByCause ?? { fear: 0, hype: 0, noise: 0, unknown: 0 },
   };
 }
 
@@ -149,6 +162,7 @@ export function rowsToInputs(rows: Row[]): CorrectionInput[] {
             model: r.model,
             promptVersion: r.prompt_version,
             ...(r.repeat_of !== undefined ? { repeatOf: { fp: r.repeat_of, similarity: r.repeat_similarity } } : {}),
+            ...(r.cause !== undefined ? { cause: r.cause } : {}),
           },
         }
       : { id: r.id, label: r.label },

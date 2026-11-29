@@ -8,7 +8,7 @@ import type { Metrics, Prediction, Row } from '../src/scoring';
 // Scoring lives in src/scoring.ts so the extension popup runs the same code. Re-exported for eval/ callers.
 export { score, type Metrics, type Prediction, type Row } from '../src/scoring';
 
-export function loadDataset(path: string): Row[] {
+export function loadDataset(path: string, opts: { requireFear?: boolean } = {}): Row[] {
   const rows: Row[] = [];
   const seen = new Set<string>();
   readFileSync(path, 'utf8')
@@ -27,6 +27,12 @@ export function loadDataset(path: string): Row[] {
         } catch {
           throw new Error(`${path}:${i + 1}: bad classification`);
         }
+      }
+      if (r.cause !== undefined && !['fear', 'hype', 'noise'].includes(r.cause)) throw new Error(`${path}:${i + 1}: bad cause`);
+      // Descriptive label, not an outcome: false and absent are different. Synthetic rows must carry it when scored.
+      if (r.fear !== undefined && typeof r.fear !== 'boolean') throw new Error(`${path}:${i + 1}: bad fear label`);
+      if (opts.requireFear && r.source === 'synthetic' && r.fear === undefined) {
+        throw new Error(`${path}:${i + 1}: missing fear label on ${r.id}`);
       }
       if (r.family !== undefined && (typeof r.family !== 'string' || !r.family)) throw new Error(`${path}:${i + 1}: bad family`);
       // A correction on a copied verdict names the post it was copied from; both fields or neither.
@@ -52,9 +58,11 @@ const pct = (v: number | null) => (v === null ? 'n/a' : `${(v * 100).toFixed(1)}
 
 export function formatMetrics(name: string, m: Metrics): string {
   const c = m.confusion;
+  const causes = `fear=${m.collapsedByCause.fear} hype=${m.collapsedByCause.hype} quality=${m.collapsedByCause.noise}`;
   return [
-    `  ${name.padEnd(9)} collapse P=${pct(m.collapsePrecision)} R=${pct(m.collapseRecall)} | FPR(substantive)=${pct(m.falsePositiveRate)} (${m.falsePositives.length}) | highlight P=${pct(m.highlightPrecisionStrict)} (lenient ${pct(m.highlightPrecisionLenient)}) R=${pct(m.highlightRecall)}`,
-    `            confusion label→outcome  collapse:[${c.collapse.collapse},${c.collapse.keep},${c.collapse.highlight}]  keep:[${c.keep.collapse},${c.keep.keep},${c.keep.highlight}]  highlight:[${c.highlight.collapse},${c.highlight.keep},${c.highlight.highlight}]  (cols: collapse,keep,highlight)`,
+    `  ${name.padEnd(9)} collapse P=${pct(m.collapsePrecision)} R=${pct(m.collapseRecall)} | FPR(substantive, non-fear)=${pct(m.falsePositiveRate)} (${m.falsePositives.length}) | highlight P=${pct(m.highlightPrecisionStrict)} (lenient ${pct(m.highlightPrecisionLenient)}) R=${pct(m.highlightRecall)}`,
+    `            fear P=${pct(m.fearPrecision)} coverage=${pct(m.fearCoverage)} (${m.fearRows} labelled) | collapsed by ${causes}`,
+    `            confusion label→outcome  collapse:[${c.collapse.collapse},${c.collapse.keep},${c.collapse.highlight}]  keep:[${c.keep.collapse},${c.keep.keep},${c.keep.highlight}]  highlight:[${c.highlight.collapse},${c.highlight.keep},${c.highlight.highlight}]  (cols: collapse,keep,highlight; includes fear rows)`,
   ].join('\n');
 }
 

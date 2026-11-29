@@ -20,6 +20,22 @@ function failNextRead(g: ReturnType<typeof gatedKV>, key: string): void {
   };
 }
 
+describe('CacheStore: purge after a prompt-version bump', () => {
+  it('drops entries from other prompt versions and keeps the current one, in memory and in storage', async () => {
+    const g = gatedKV();
+    g.kv.data.cache = {
+      'v3|m|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': { c: noise(), t: 1 },
+      'v4|m|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb': { c: cls(), t: 2 },
+    };
+    const cache = new CacheStore(g.kv, 2000, 0);
+    await cache.purgeOtherPrompts('v4');
+    expect(await cache.get('v3|m|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toBeNull();
+    expect(await cache.get('v4|m|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')).toEqual(cls());
+    await cache.flush();
+    expect(Object.keys(g.kv.data.cache as object)).toEqual(['v4|m|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb']);
+  });
+});
+
 describe('CacheStore: first load', () => {
   it('E1: Clear cache while the first load is reading really clears (nothing comes back, nothing is served)', async () => {
     const g = gatedKV();

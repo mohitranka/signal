@@ -14,7 +14,7 @@ Design rule: **a wrongly hidden good post costs more than a missed bad one.** An
 |---|---|
 | Extension builds and loads as MV3 | Builds (`dist/`). **Not yet loaded into a real Chrome by me**: no browser was available to the build environment. |
 | LinkedIn selectors | Written from public reference implementations and hand-made fixtures. **Not verified against a live feed.** Expect to touch `src/adapter/linkedin.ts` on first use. |
-| Automated tests | 589 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
+| Automated tests | 614 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
 | Classification quality | Measured on the synthetic dev set with Jev (below): 0% wrongly hidden at Balanced, 95.8% of noise caught. **Not measured on a real feed.** Run `npm run eval` before trusting Active mode. |
 | Browser-level E2E smoke test | **Not done.** See "Known limitations". |
 
@@ -53,14 +53,22 @@ Under *Advanced* you can set a **second provider**: it is used only when the fir
 
 Click **Save**: Chrome asks permission to contact that host (the extension requests it on demand rather than at install). Then **Test connection**. **Load models** fills the picker with the ids the saved provider offers (still free text, so a model the provider leaves out of its list can be typed); it uses the saved key, so save an endpoint before listing.
 
-The model is asked **two independent yes/no questions** — "is this confidently low quality?" and "is this notably
-valuable?" — rather than one three-way choice. A choice spreads probability over three options, so on real posts it
-answers "keep 66%, collapse 34%" and no threshold ever fires; the two questions are answered on their own scales, and a
-post can score low on both (the ordinary case).
+The model is asked **three independent yes/no questions** — "is this confidently low quality?", "is this notably
+valuable?" and "does this push fear about your own job, income, industry or economy?" — rather than one three-way
+choice. A choice spreads probability over three options, so on real posts it answers "keep 66%, collapse 34%" and no
+threshold ever fires; the questions are answered on their own scales, and a post can score low on all of them (the
+ordinary case). The fear question deliberately ignores politics, personal misfortune and pessimism about a technical
+capability, and it includes flat bad news and warnings that name an action.
+
+The fear axis is **taste, not quality**: it collapses posts the rest of the pipeline rates substantive, including a
+measured essay about layoffs. That overrides the rule at the top of this file for this one axis, by choice. The
+evaluation reports the quality false-positive rate on posts that are not fear appeals, and the fear rule's own
+precision and coverage, so the two axes are not silently mixed.
 
 The reasons the feed shows are **derived in code** from the verdict and the sub-signals, never written by the model: a
 decision model returns no prose, and a separately asked "reason" could contradict the verdict it explains. Hover a
-verdict to see the numbers behind it (evidence, reasoning, originality, hype, bait).
+verdict to see the numbers behind it (evidence, reasoning, originality, hype, bait, and fear when the provider answers
+that question).
 
 Costs: each uncached post sends roughly 800 input tokens and returns ~120, billed at the model's input price (Jev on Go:
 $0.042/1M, output free). Results are cached per `(prompt version, model, post content)` so repeated or reshared content
@@ -72,7 +80,7 @@ verdict without a model call; see *Repeated templates* below.
 ## Using it
 
 - **Popup**: on/off switch and the installed version; a green **ON** badge on the toolbar icon in any tab where Signal is actually running (a LinkedIn feed page, with Signal on); Review / Active and Relaxed / Balanced / Strict as segmented controls (each with a one-line explanation); highlight on/off; **Model** (provider preset, endpoint, model picker, key; second provider, concurrency, timeout and prices under *Advanced*; Save and Test connection); **This session** (classified, cache hits, repeats, tokens, estimated cost; details on hover; this tab's collapsed/highlighted counts; clear cache); **Your corrections** (below); **Feedback** (list, Export JSONL, Reset). Light and dark follow the system theme.
-- **Your corrections**: for each sensitivity, how many posts you marked *Interested* it would have collapsed (**wrongly hidden**), and how many you marked *Not interested* it would have left up (**missed**), computed locally by the same `decide()` the feed uses and the same `score()` the evaluator uses (`src/corrections.ts`, `src/scoring.ts`). It only scores corrections classified by your current model and prompt version, lists the ones it left out and why (no stored classification, other model, older prompt), and says when a side has fewer than 10 corrections and is too few to judge.
+- **Your corrections**: for each sensitivity, how many posts you marked *Interested* it would have collapsed (**wrongly hidden**), and how many you marked *Not interested* it would have left up (**missed**), computed locally by the same `decide()` the feed uses and the same `score()` the evaluator uses (`src/corrections.ts`, `src/scoring.ts`). It only scores corrections classified by your current model and prompt version, lists the ones it left out and why (no stored classification, other model, older prompt), and says when a side has fewer than 10 corrections and is too few to judge. At your current sensitivity it also splits the wrongly hidden count by the rule that hid the post (fear, hype, quality, or unattributed for older corrections), so a mistake on the new axis is not read as a quality mistake. The current prompt is v4; corrections saved under earlier prompts stay listed as "older prompt" and can be re-scored by exporting and re-classifying.
 - **Collapsed post**: a compact bar — "Collapsed", the reason, **Show post**, **Interested**. After revealing: **Hide again**.
 - **Highlighted post**: a restrained green left edge; hover for the reason. No badges.
 - **Expanded post** ("…more"): judged again on its full text, once (at most 3 re-judgements per post per page load). A post you revealed, or expanded to read (you clicked in it while it was visible), is never hidden by the new verdict (it shows "Signal would collapse this · Hide" instead); text that grows without you (LinkedIn loading it in the background, a script) is re-judged but does not un-hide anything by itself. Your marks still apply, and if the new classification fails the post is left as LinkedIn drew it.
@@ -81,11 +89,11 @@ verdict without a model call; see *Repeated templates* below.
 - **Feedback** is stored only in this browser (`chrome.storage.local`), one entry per correction (`fb:<fingerprint>`; feedback saved by older versions in a single map is migrated automatically on first use, in ~1 MB steps so it fits within Chrome's 10 MB storage quota, without losing entries; the migration runs in the background, so the popup and the feed work immediately; if there is not enough room, older entries keep working from the old map and the migration finishes on a later start), keyed by content fingerprint, applies instantly (also to identical reshares), and each override has **Undo**. "Not interested" collapses even in Review mode. Nothing is uploaded or used for training.
 - **Export** writes `signal-feedback.jsonl` in the same format the evaluator reads, so your corrections become your personal test set. Each correction carries the classification it corrected (`classification`, `model`, `prompt_version`), so `npm run eval -- --file signal-feedback.jsonl --mode stored` re-scores it with no API calls. A correction on a copied verdict also carries `repeat_of` (the judged post's content fingerprint) and `repeat_similarity`; "Your corrections" and `--mode stored` count those separately. Feedback saved by older versions has no stored classification: it still shows, exports (as before) and can be re-classified with `--mode llm`, but the popup and `--mode stored` leave it out and say so.
 
-| Sensitivity | Collapse when model confidence ≥ | Intent |
-|---|---|---|
-| Relaxed | 0.70 | only the clearer noise |
-| Balanced (default) | 0.60 | calibrated on a real feed |
-| Strict | 0.50 | more aggressive, more false positives |
+| Sensitivity | Collapse when model confidence ≥ | Fear appeal probability ≥ | Intent |
+|---|---|---|---|
+| Relaxed | 0.70 | 0.80 | only the clearer noise |
+| Balanced (default) | 0.60 | 0.70 | calibrated on a real feed |
+| Strict | 0.50 | 0.60 | more aggressive, more false positives |
 
 These are calibrated on **102 posts of a real `/feed/foryou/`** (one Jev call each), because a real feed's posts score far
 lower on the model's confidence than synthetic ones (median 0.65): at 0.60 it hides 22 of 102 posts — all recruitment,
@@ -94,9 +102,9 @@ vendor marketing, milestones and engagement bait, no technical or analytical pos
 visible below (2.8–5.6% of substantive posts wrongly hidden at Balanced); on the real feed the same setting produced no
 wrongly hidden technical post in the sample.
 
-**Advanced → Collapse at ≥ %** overrides the sensitivity with an explicit threshold (50–99%). It is the knob for a feed
-with little obvious noise: every point you lower buys more hides and more mistakes, and the popup's *Your corrections*
-still reports against the three presets. Empty means "use the sensitivity".
+**Advanced → Collapse at ≥ %** shifts both thresholds by the same offset from their presets (50–99% for quality, clamped
+for fear). It is the knob for a feed with little obvious noise: every point you lower buys more hides and more mistakes,
+and the popup's *Your corrections* still reports against the three presets. Empty means "use the presets".
 
 Highlights need 0.60 as well: below that, certification launches and customer-event posts get highlighted.
 
@@ -105,7 +113,13 @@ bait ≥ 0.90 collapses the post outright**, whatever the model thought. On both
 posts with zero substantive posts wrongly hidden, and it is what catches hyped announcements the decision model rates
 only ~55% "confidently low quality" (it gives such posts credit for explaining a mechanism).
 
-These numbers are *starting points*, not calibrated probabilities. On top of the threshold, a collapse is vetoed if the model's own evidence/reasoning scores are high, and requires positive noise signals (see `src/policy.ts`).
+The **fear rule** is checked before that hype rule and before the substance veto: a post whose fear probability passes
+its threshold collapses even when its evidence and reasoning are high. The reason shown is the rule's own ("Bad news or a
+warning framed to alarm"), and review mode prints the score that fired it ("would collapse · fear 84%"). A provider that
+does not answer the fear question leaves the rule inert: **Test connection** warns, names the model, and later requests
+omit the question. The status line counts how many responses lacked the answer.
+
+These numbers are *starting points*, not calibrated probabilities. On top of the threshold, a quality collapse is vetoed if the model's own evidence/reasoning scores are high, and requires positive noise signals (see `src/policy.ts`).
 
 ## Permissions and privacy
 
@@ -119,7 +133,7 @@ What leaves your machine: for each classified post, the post text, any reshared 
 
 **Threat model for the API key.** The key is kept in `chrome.storage.local`, which Chrome does **not** encrypt. It is read only by the service worker; the content script (which runs beside LinkedIn's scripts) is blocked from the storage area and from every settings API, and the popup never receives the key back. This protects against the LinkedIn page and a bug in content-script code. It does **not** protect against malware or another user with access to your Chrome profile, a malicious extension with debugging access, or someone with your unlocked machine. Use a key with a spend limit.
 
-The cache stores model output only (no post text). The repeated-template index (`repeats:v3`, at most 2,000 entries, ~1.5 MB) stores only a 256 × 16-bit hash signature per judged post, plus your install's 128-bit signature key (an index left by an earlier version is deleted on first load), keyed like the cache; signatures are computed in the service worker, never accepted from the content script, and **Clear cache** clears them too. Feedback stores up to 1,500 characters of each post you mark, plus the model's classification of it (decision, confidence, short reason, sub-signals, model name, prompt version), locally, so you can review, score and export it; **Reset** (under Feedback) deletes it.
+The cache stores model output only (no post text). The repeated-template index (`repeats:v3`, at most 2,000 entries, ~1.5 MB) stores only a 256 × 16-bit hash signature per judged post, plus your install's 128-bit signature key (an index left by an earlier version is deleted on first load), keyed like the cache; signatures are computed in the service worker, never accepted from the content script, and **Clear cache** clears them too. A change to the questions Signal asks bumps the prompt version and, on first load, deletes the cache and signature entries from the earlier version, because they can never be used again; the popup's counts stop including them. Session statistics are not reset by Clear cache. Feedback stores up to 1,500 characters of each post you mark, plus the model's classification of it (decision, confidence, short reason, sub-signals, fear probability when answered, the rule that collapsed it, model name, prompt version), locally, so you can review, score and export it; **Reset** (under Feedback) deletes it.
 
 **Content script and page boundary.** The content script shares the LinkedIn tab with LinkedIn's own scripts, so the service worker treats everything it sends as untrusted: it re-applies the post-size limits and recomputes the content fingerprint before any LLM call (a mismatch is refused, never sent), accepts only `keep`/`collapse` verdicts and 32-hex fingerprints, validates stored classification records (no control or bidi characters in model names), and caps feedback at 2,000 corrections (the popup says when it is full; export and reset to continue; feedback migrated from an older version is kept even above the cap). If feedback storage fails, the feed keeps working without your overrides rather than stopping. Signal's in-feed bars live in a *closed* shadow root and ignore synthetic clicks, so page scripts can neither read their text nor press their buttons. The service worker decides who is talking by the sender's URL/origin: only Signal's own pages (the popup, even if opened in a tab) get the settings and feedback APIs; anything else is treated as a content script. Leaving the feed (or switching Signal off) in one tab cancels only that tab's pending work; a request another tab still waits for keeps going, and a content script can cancel only its own tab's requests (its tab comes from Chrome's sender record, not from the message). Clear cache, or saving a new model, endpoint or key, cancels everything; such a global cancel also stops requests still being prepared: a request from before it never calls the model, hands out a copied verdict or stores a result afterwards, and an answer that races the abort is discarded. Saving a new model, endpoint or key also holds model calls from the moment the background receives the Save until it is written, so **from then on no model call starts with the replaced endpoint or key** (a call already sent before the Save arrived is aborted, but cannot be unsent); toggles such as mode or sensitivity hold nothing. When a post's text grows, the content script may cancel the now-obsolete request with `cancel`; the service worker tracks which tab is waiting for each request, so a tab can only give up its own interest and never cancels a request another tab still needs. Re-judging grown text is capped at 3 times per post per page load, and a post only counts as "being read" (not hidden by a collapse verdict) after a trusted click inside it while it was visible, so a page script or LinkedIn's background changes cannot un-hide collapsed posts or run up LLM calls that way. Accepted risk: the model and prompt version stored with a correction are reported by the content script and not cross-checked, so a compromised content script could skew your own "Your corrections" numbers (it could not reach your key or other sites).
 
@@ -146,7 +160,7 @@ Reliability behaviours: posts stay visible while pending; classification starts 
 ## Tests
 
 ```bash
-npm test            # 668 tests
+npm test            # 614 tests
 npm run typecheck
 SIGNAL_TEST_SLOW_HASH=60 npm test   # same suite with fingerprinting slowed by 60 ms, as on a loaded machine
 ```
@@ -168,7 +182,7 @@ npm run eval -- --file eval/repeats.jsonl --mode repeats  # which rows count as 
 
 Reports collapse precision and recall, **false-positive rate on substantive posts** (the number that matters), highlight precision (strict, and lenient where `also_ok` allows it) and recall, a confusion matrix, an adversarial-subset line, latency p50/p95, request/token counts, and cost when prices are supplied, at all three sensitivities.
 
-Datasets: `eval/dev.jsonl` (60) for tuning and `eval/test.jsonl` (60) held out; 120 synthetic posts across AI hype, doomposting, reasoned AI criticism, engineering, incidents, research, management, economics, politics, philosophy, science, careers, motivation, bait, announcements, promotions, personal reflections, short insights, long-but-empty posts, and 20 adversarial rows (e.g. dense jargon with no insight; plain-spoken excellent argument; careful pessimism; benchmarked product launch; polished useful post; sloppy valuable post).
+Datasets: `eval/dev.jsonl` (60) for tuning and `eval/test.jsonl` (60) held out; 120 synthetic posts across AI hype, doomposting, reasoned AI criticism, engineering, incidents, research, management, economics, politics, philosophy, science, careers, motivation, bait, announcements, promotions, personal reflections, short insights, long-but-empty posts, and 20 adversarial rows (e.g. dense jargon with no insight; plain-spoken excellent argument; careful pessimism; benchmarked product launch; polished useful post; sloppy valuable post). Every row also carries a descriptive `fear` label (is this a fear appeal about the reader's livelihood, industry or economy?). It is not an outcome: `dev-056` and `dev-040` are fear appeals, `test-057` is not because it is pessimism about a capability.
 **All rows are synthetic and were labeled by the same agent that wrote the extension; they are not independent human ground truth.** Treat results as a regression/sanity suite, not a measure of how Signal behaves on your real feed. To add real examples, put rows in JSONL: `{"id","source":"manual","label":"collapse|keep|highlight","text", "also_ok":[…]?}` or use the popup's feedback export.
 
 **Results (Jev 1.14 on OpenCode Go, 2026-11-28).** Both splits, Balanced sensitivity, no tuning after the test run:
@@ -179,7 +193,10 @@ Datasets: `eval/dev.jsonl` (60) for tuning and `eval/test.jsonl` (60) held out; 
 | test (60) | 92.0% (23/25) | 95.8% | 5.6% (2) | 100% / 50.0% |
 
 At Strict, one substantive post is wrongly hidden (2.8%) and collapse recall reaches 100%. Latency p50 ≈ 370 ms, p95 ≈ 500 ms,
-787 input / 118 output tokens per post, ≈$0.033 per 1,000 posts at list prices. The keyword baseline is kept for comparison
+787 input / 118 output tokens per post, ≈$0.033 per 1,000 posts at list prices. These figures were measured under prompt
+v3, before the fear question. Prompt v4 adds the fear axis; the evaluator now also prints fear precision, fear coverage,
+the quality false-positive rate on posts that are not fear appeals, and per-rule collapse counts, but those figures are
+not in this table until the run is repeated against a live model. Treat the quality numbers here as the v3 baseline. The keyword baseline is kept for comparison
 (`--mode baseline`); it never wrongly hides but misses 58–71% of the noise and cannot highlight.
 
 **All rows are synthetic and were labeled by the same agent that wrote the extension; they are not independent human

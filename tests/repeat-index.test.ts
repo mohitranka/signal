@@ -135,6 +135,15 @@ describe('RepeatIndex persistence', () => {
     expect(await again.candidates(scope(), sig(announce('Contoso')))).toHaveLength(5);
   });
 
+  it('drops entries from another prompt version on first load, comparing the scope field', async () => {
+    const { index } = setup();
+    await index.add(key('old', 'm', 'v3'), sig(announce()));
+    await index.add(key('new', 'm', PROMPT_VERSION), sig(announce()));
+    await index.purgeOtherPrompts(PROMPT_VERSION);
+    expect(await index.size()).toBe(1);
+    expect(await index.candidates(scope('m', PROMPT_VERSION), sig(announce()))).toHaveLength(1);
+  });
+
   it('flush() writes at once', async () => {
     const { kv, index } = setup({ persistDelayMs: 60_000 });
     await index.add(key('a'), sig(announce()));

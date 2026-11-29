@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadDataset } from '../eval/lib';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
 import { correctionReport, partitionCorrections, rowsToInputs } from '../src/corrections';
-import { COLLAPSE_CONFIDENCE } from '../src/policy';
+import { COLLAPSE_CONFIDENCE, FEAR_CONFIDENCE } from '../src/policy';
 import { cls, fpFor, gem, noise, record } from './helpers';
 
 vi.mock('../src/scoring', async (importOriginal) => {
@@ -265,6 +265,7 @@ describe('header and controls', () => {
     expect(document.querySelector<HTMLInputElement>('input[name=sensitivity][value=strict]')!.checked).toBe(true);
     expect($('modeHelp').textContent).toBe('Collapses confident low-quality posts.');
     expect($('sensHelp').textContent).toContain(`≥${Math.round(COLLAPSE_CONFIDENCE.strict * 100)}%`);
+    expect($('sensHelp').textContent).toContain(`fear ≥${Math.round(FEAR_CONFIDENCE.strict * 100)}%`);
   });
 
   it('saves mode and sensitivity from the segmented controls and updates status and help', async () => {
@@ -523,9 +524,9 @@ describe('your corrections', () => {
     setup();
     await load();
     const notes = all('#corrNotes li').map((l) => l.textContent);
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain('Too few to judge yet');
-    expect(notes[0]).toContain('3 marked interested, 3 marked not interested');
+    const tooFew = notes.find((n) => n.includes('Too few to judge yet'))!;
+    expect(tooFew).toBeDefined();
+    expect(tooFew).toContain('3 marked interested, 3 marked not interested');
     expect(all('#corrRows td').every((td) => td.classList.contains('weak'))).toBe(true);
   });
 
@@ -535,7 +536,9 @@ describe('your corrections', () => {
     for (let i = 0; i < 10; i++) many[`l${i}`] = { verdict: 'collapse', at: i, sample: `l${i}`, classified: rec(i === 0 ? cls() : noise(0.97)) };
     setup({ listFeedback: () => many });
     await load();
-    expect(all('#corrNotes li')).toHaveLength(0);
+    const notes = all('#corrNotes li').map((l) => l.textContent);
+    expect(notes.some((n) => n.includes('Too few to judge'))).toBe(false);
+    expect(notes.some((n) => n.includes('wrongly hidden'))).toBe(true);
     expect(corrCells()).toEqual([['Relaxed', '1', '1'], ['Balanced', '1', '1'], ['Strict', '1', '1']]);
     const [hidden, missed] = Array.from(all('#corrRows tr')[0]!.querySelectorAll('td'));
     expect(hidden!.classList.contains('bad')).toBe(true);

@@ -1,6 +1,6 @@
 import { PROMPT_VERSION } from '../classifier/prompt';
 import { MIN_PER_SIDE, correctionReport, feedbackToInputs, partitionCorrections, type Excluded, type ExclusionReason } from '../corrections';
-import { COLLAPSE_CONFIDENCE } from '../policy';
+import { thresholdsFor } from '../policy';
 import { MAX_FEEDBACK_ENTRIES, isVerdict } from '../shared/feedback';
 import { REPEAT_MIN_WORDS } from '../shared/similarity';
 import type { FeedbackEntry, Mode, PageStats, PopupMessage, PublicSettings, Sensitivity, Settings, Stats } from '../shared/types';
@@ -21,12 +21,15 @@ const MODE_HELP: Record<Mode, string> = {
   review: 'Annotates posts. Nothing is hidden.',
   active: 'Collapses confident low-quality posts.',
 };
-const atLeast = (s: Sensitivity) => `≥${Math.round(COLLAPSE_CONFIDENCE[s] * 100)}% confident`;
-const SENS_HELP: Record<Sensitivity, string> = {
-  relaxed: `Only the clearest noise · ${atLeast('relaxed')}`,
-  balanced: `Confident noise only · ${atLeast('balanced')}`,
-  strict: `More aggressive, more mistakes · ${atLeast('strict')}`,
-};
+/** Both thresholds in force, including an Advanced override (which shifts both by the same offset). */
+function helpFor(s: PublicSettings): string {
+  const t = thresholdsFor(s.sensitivity, s.collapseConfidence);
+  const q = `≥${Math.round(t.quality * 100)}%`;
+  const f = `fear ≥${Math.round(t.fear * 100)}%`;
+  if (s.sensitivity === 'relaxed') return `Only the clearest noise · ${q} · ${f}`;
+  if (s.sensitivity === 'strict') return `More aggressive, more mistakes · ${q} · ${f}`;
+  return `Confident noise only · ${q} · ${f}`;
+}
 
 // ---- Providers -----------------------------------------------------------------------------------
 // Two endpoints speak the same decision API: TypeSafe's own, and OpenCode Go's.
@@ -62,7 +65,7 @@ function fill(s: PublicSettings): void {
   for (const r of radios('mode')) r.checked = r.value === s.mode;
   for (const r of radios('sensitivity')) r.checked = r.value === s.sensitivity;
   $('modeHelp').textContent = MODE_HELP[s.mode];
-  $('sensHelp').textContent = SENS_HELP[s.sensitivity];
+  $('sensHelp').textContent = helpFor(s);
   $<HTMLInputElement>('highlight').checked = s.highlight;
   $<HTMLInputElement>('endpoint').value = s.endpoint;
   $<HTMLInputElement>('model').value = s.model;
@@ -225,7 +228,16 @@ async function refreshStats(): Promise<void> {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id !== undefined && tab.url?.startsWith('https://www.linkedin.com/')) {
       const p: PageStats | undefined = await chrome.tabs.sendMessage(tab.id, { type: 'getPageStats' });
-      if (p) parts.push(`This tab: ${p.collapsed} collapsed, ${p.highlighted} highlighted`);
+      if (p) {
+        // Attribute the collapses to the rule that made them, when a model verdict did. Promoted and user-marked
+        // posts have no cause, so the parts can add up to less than the total.
+        const causes: string[] = [];
+        if (p.collapsedFear) causes.push(`${p.collapsedFear} fear`);
+        if (p.collapsedHype) causes.push(`${p.collapsedHype} hype`);
+        if (p.collapsedNoise) causes.push(`${p.collapsedNoise} quality`);
+        const split = causes.length ? ` (${causes.join(', ')})` : '';
+        parts.push(`This tab: ${p.collapsed} collapsed${split}, ${p.highlighted} highlighted`);
+      }
     }
   } catch {
     /* no content script in the active tab */
@@ -233,6 +245,10 @@ async function refreshStats(): Promise<void> {
   if (s.failures > 0) {
     if (parts.length) parts.push(' · ');
     parts.push(el('span', `${s.failures.toLocaleString()} failed`, 'bad'));
+  }
+  if (s.fearUnanswered > 0) {
+    if (parts.length) parts.push(' · ');
+    parts.push(el('span', `${s.fearUnanswered.toLocaleString()} fear unanswered`, 'bad'));
   }
   $('stats').replaceChildren(...parts);
 }
@@ -379,6 +395,21 @@ function renderCorrections(): void {
   }
 
   const note = (t: string) => notes.append(el('li', t));
+  const cur = r.rows.find((x) => x.sensitivity === settings!.sensitivity)!;
+  const bc = cur.wronglyHiddenByCause;
+  const hiddenTotal = bc.fear + bc.hype + bc.noise + bc.unknown;
+  if (hiddenTotal > 0) {
+    const parts = [
+      bc.fear ? `${bc.fear} fear` : '',
+      bc.hype ? `${bc.hype} hype` : '',
+      bc.noise ? `${bc.noise} quality` : '',
+      bc.unknown ? `${bc.unknown} unattributed` : '',
+    ].filter(Boolean);
+    note(`Of ${hiddenTotal} wrongly hidden at ${SENS_LABEL[cur.sensitivity]}: ${parts.join(', ')}.`);
+  }
+  if (excluded.some((x) => x.reason === 'different-prompt')) {
+    note(`The prompts changed in ${PROMPT_VERSION}. Earlier corrections are kept but not scored here; export them and re-classify to score them.`);
+  }
   if (!r.hiddenMeaningful && !r.missedMeaningful) {
     note(`Too few to judge yet: ${MIN_PER_SIDE}+ of each needed (you have ${r.keptTotal} marked interested, ${r.lowQualityTotal} marked not interested).`);
   } else if (!r.hiddenMeaningful) {
@@ -400,6 +431,8 @@ async function exportFeedback(): Promise<void> {
       model_confidence: e.modelConfidence,
       // The classification this entry corrected, so `npm run eval -- --mode stored` can score it with no API calls.
       ...(e.classified ? { classification: e.classified.classification, model: e.classified.model, prompt_version: e.classified.promptVersion } : {}),
+      // Which rule collapsed the post, so corrections can be attributed to an axis.
+      ...(e.classified?.cause ? { cause: e.classified.cause } : {}),
       // The classification was copied from a similar post: which one, and how similar (eval counts these separately).
       ...(e.classified?.repeatOf ? { repeat_of: e.classified.repeatOf.fp, repeat_similarity: e.classified.repeatOf.similarity } : {}),
       // A corrupted timestamp must not break the whole export: leave it out.
@@ -470,8 +503,11 @@ async function init(): Promise<void> {
   $('test').addEventListener('click', async () => {
     setStatus('Testing…');
     if (!(await saveLlm())) return;
-    const r = await send<{ ok: true; latencyMs: number; decision: string } | { ok: false; kind: string; message: string }>({ type: 'testConnection' });
-    if (r.ok) setStatus(`Connected · replied in ${r.latencyMs.toLocaleString('en-US')} ms (test post rated: ${r.decision})`);
+    const r = await send<
+      { ok: true; latencyMs: number; decision: string; fearSupported?: boolean; warning?: string } | { ok: false; kind: string; message: string }
+    >({ type: 'testConnection' });
+    if (r.ok && r.warning) setStatus(r.warning, true);
+    else if (r.ok) setStatus(`Connected · replied in ${r.latencyMs.toLocaleString('en-US')} ms (test post rated: ${r.decision})`);
     else setStatus(`${r.kind}: ${r.message}${r.kind === 'network' ? ' (If this persists, check the endpoint URL and that host access was granted when saving.)' : ''}`, true);
     void refreshStats();
   });

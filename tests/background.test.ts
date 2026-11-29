@@ -246,6 +246,32 @@ describe('ClassifyService', () => {
     expect(await t.cache.size()).toBe(0);
     expect((await t.stats.get()).classified).toBe(0);
   });
+
+  it('testConnection reports whether the provider answered the fear question', async () => {
+    const without = setup(() => chatResponse(modelJson(gem())));
+    await without.ready;
+    expect(await without.service.testConnection()).toMatchObject({
+      ok: true,
+      fearSupported: false,
+      warning: expect.stringContaining('did not answer the fear question'),
+    });
+
+    const withFear = setup(() => chatResponse(modelJson(cls({ decision: 'keep', fear: 0.2 }))));
+    await withFear.ready;
+    expect(await withFear.service.testConnection()).toMatchObject({ ok: true, fearSupported: true });
+  });
+
+  it('counts a response that lacks the fear answer, but only while the provider is expected to support it', async () => {
+    const t = setup(() => chatResponse(modelJson(gem())));
+    await t.ready;
+    await t.service.classify('fp1', { text: 'x' });
+    expect((await t.stats.get()).fearUnanswered).toBe(1);
+
+    const off = setup(() => chatResponse(modelJson(gem())), { fearSupported: false });
+    await off.ready;
+    await off.service.classify('fp1', { text: 'x' });
+    expect((await off.stats.get()).fearUnanswered).toBe(0);
+  });
 });
 
 describe('message handlers', () => {
@@ -265,6 +291,14 @@ describe('message handlers', () => {
       expect(await h.handle(msg, true), msg.type).toEqual({ error: 'forbidden' });
     }
     expect((await h.settings.load()).enabled).toBe(true);
+  });
+
+  it('records whether the provider supports the fear question, from Test connection', async () => {
+    const h = harness();
+    await h.ready;
+    const r = (await h.handle({ type: 'testConnection' }, false)) as { ok: true; fearSupported: boolean };
+    expect(r).toMatchObject({ ok: true, fearSupported: false });
+    expect((await h.settings.load()).fearSupported).toBe(false);
   });
 
   it('never returns the API key to anyone', async () => {

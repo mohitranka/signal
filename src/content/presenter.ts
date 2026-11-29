@@ -1,5 +1,5 @@
 import type { Veto } from '../policy';
-import type { Decision, Signals } from '../shared/types';
+import type { CollapseCause, Decision, Signals } from '../shared/types';
 
 export interface View {
   outcome: Decision;
@@ -11,6 +11,11 @@ export interface View {
   confidence?: number;
   /** The model's per-signal scores, shown as the why-breakdown in tooltips. */
   signals?: Signals;
+  /** Fear-appeal probability, when the provider answered the question. Shown in the why-breakdown. */
+  fear?: number;
+  /** Which rule collapsed the post, and the score that met its threshold. */
+  cause?: CollapseCause;
+  decidingScore?: number;
   /** Why a collapse verdict was overruled, shown next to the percentage on a kept post. */
   veto?: Veto;
   /** Review mode annotates but never hides model-decided posts. */
@@ -102,10 +107,14 @@ const pctOf = (n: number) => `${Math.round(n * 100)}%`;
  * The model's own numbers behind a verdict. With a decision model (Jev) this is the whole rationale: no prose exists
  * beyond the sentence derived from these. Only the signals any decision consults are shown.
  */
-const whyBreakdown = (s?: Signals): string =>
-  s
+const whyBreakdown = (s?: Signals, fear?: number): string => {
+  const base = s
     ? ` · evidence ${pctOf(s.evidence)} · reasoning ${pctOf(s.reasoning)} · originality ${pctOf(s.originality)} · hype ${pctOf(s.sensationalism)} · bait ${pctOf(s.engagement_bait)}`
     : '';
+  return fear === undefined ? base : `${base} · fear ${pctOf(fear)}`;
+};
+/** The word the bar prints for a cause: the code calls the quality rule `noise`. */
+const causeWord = (c: CollapseCause): string => (c === 'noise' ? 'quality' : c);
 const similarPct = (s: number) => `${Math.round(s * 100)}%`;
 
 /** Is this view rendered as a hidden (collapsed) post? Shared with the controller's tab statistics. */
@@ -251,7 +260,7 @@ export class Presenter {
     // The reason is clamped to two lines; the full text stays available on hover (attribute text, never HTML).
     const reason = (t: string) => {
       const r = el('span', 'reason', t);
-      r.title = t + whyBreakdown(view.signals);
+      r.title = t + whyBreakdown(view.signals, view.fear);
       bar.appendChild(r);
     };
     /**
@@ -284,7 +293,10 @@ export class Presenter {
         : view.source === 'user'
           ? 'You marked this not interesting.'
           : view.reason || 'Low-quality post.';
-      bar.appendChild(el('span', 'label', promoted ? 'Promoted' : 'Collapsed'));
+      // The quality rule is the baseline and reads as before; the new axes name themselves so a reasoned post
+      // hidden by fear is never mistaken for ordinary noise.
+      const named = view.cause === 'fear' || view.cause === 'hype';
+      bar.appendChild(el('span', 'label', `${promoted ? 'Promoted' : 'Collapsed'}${named ? ` · ${causeWord(view.cause!)}` : ''}`));
       reason(reasonText);
       bar.title = reasonText;
       bar.appendChild(btn('Show post', a.show));
@@ -317,7 +329,7 @@ export class Presenter {
     if (view.outcome === 'keep') {
       bar.classList.add('quiet');
       note(); // on the left of the quiet row
-      const summary = keptSummary(view) + whyBreakdown(view.signals);
+      const summary = keptSummary(view) + whyBreakdown(view.signals, view.fear);
       const pct = view.confidence !== undefined ? ` ${Math.round(view.confidence * 100)}%` : '';
       const VETO_TEXT: Record<Veto, string> = {
         confidence: '',
@@ -339,7 +351,12 @@ export class Presenter {
     bar.classList.add('review', view.outcome);
     const pct = view.confidence !== undefined ? ` ${Math.round(view.confidence * 100)}%` : '';
     const verdict = view.outcome === 'collapse' ? 'would collapse' : view.outcome;
-    bar.appendChild(el('span', 'label', `Signal: ${verdict}${pct}`));
+    // For a fear or hype collapse, show the score that met that rule's threshold, not the model's confidence in its
+    // own verdict: a fear collapse at 0.84 confidence in "noise" would otherwise read "would collapse 16%". The
+    // quality rule keeps the existing form, where confidence is the deciding score.
+    const named = view.outcome === 'collapse' && (view.cause === 'fear' || view.cause === 'hype') && view.decidingScore !== undefined;
+    const decided = named ? ` · ${causeWord(view.cause!)} ${pctOf(view.decidingScore!)}` : pct;
+    bar.appendChild(el('span', 'label', `Signal: ${verdict}${decided}`));
     reason(view.reason);
     // The opposite of the verdict again: confirm a highlight is noise, or rescue a collapse.
     if (view.outcome === 'highlight') bar.appendChild(btn('Not interested', a.lowQuality));

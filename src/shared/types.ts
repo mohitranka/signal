@@ -1,6 +1,9 @@
 export type Decision = 'highlight' | 'keep' | 'collapse';
 export const DECISIONS: readonly Decision[] = ['highlight', 'keep', 'collapse'];
 
+/** Which rule collapsed a post. Derived by the policy, stored with feedback so a mistake can be attributed. */
+export type CollapseCause = 'fear' | 'hype' | 'noise';
+
 export const SIGNAL_NAMES = [
   'originality',
   'evidence',
@@ -19,6 +22,11 @@ export interface Classification {
   confidence: number;
   reason: string;
   signals: Signals;
+  /**
+   * Fear appeal probability (0–1). Optional: absence means "not assessed" and the fear rule never fires.
+   * It is never defaulted, because a neutral 0.5 could not be told apart from an assessed value.
+   */
+  fear?: number;
 }
 
 /**
@@ -37,6 +45,8 @@ export interface ClassificationRecord {
   promptVersion: string;
   /** Present when the classification was copied from a similar post rather than produced for this post. */
   repeatOf?: RepeatOf;
+  /** Which rule collapsed the post, when it did. Absent for kept, highlighted and unlabelled records. */
+  cause?: CollapseCause;
 }
 
 /** Everything about a post that is ever sent to the model. Untrusted third-party text. */
@@ -49,7 +59,6 @@ export interface PostInput {
 
 export type Sensitivity = 'relaxed' | 'balanced' | 'strict';
 export type Mode = 'review' | 'active';
-
 export interface Settings {
   enabled: boolean;
   mode: Mode;
@@ -67,6 +76,11 @@ export interface Settings {
   repeats: boolean;
   /** Overrides the sensitivity's collapse threshold (0.5–0.99). null = use the preset. */
   collapseConfidence?: number | null;
+  /**
+   * Whether the configured provider answers the fear question. false = the question is omitted and the rule is inert.
+   * Written by Test connection; true until proven otherwise.
+   */
+  fearSupported?: boolean;
   /**
    * Optional second provider, used only when the first says it has no credit or rejects the key (see fallback.ts).
    * Empty endpoint = off. Its key is stored like the first one: never sent anywhere but its own host.
@@ -115,6 +129,8 @@ export interface Stats {
   /** Verdicts copied from a similar post (no model call). Counted separately from exact cache hits. */
   repeatHits: number;
   failures: number;
+  /** Responses that lacked the fear answer while the provider was expected to support it. */
+  fearUnanswered: number;
   promptTokens: number;
   completionTokens: number;
   totalLatencyMs: number;
@@ -126,6 +142,10 @@ export interface PageStats {
   collapsed: number;
   highlighted: number;
   failed: number;
+  /** Of the collapsed posts on screen, which rule did it. */
+  collapsedFear: number;
+  collapsedHype: number;
+  collapsedNoise: number;
 }
 
 /** content script -> background */

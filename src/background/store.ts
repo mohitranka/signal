@@ -113,6 +113,20 @@ export class CacheStore {
     await this.flush();
   }
 
+  /** Drop entries cached under another prompt version, on first load after an upgrade. */
+  async purgeOtherPrompts(version: string): Promise<void> {
+    const m = await this.load();
+    const prefix = `${version}|`;
+    let changed = false;
+    for (const key of m.keys()) {
+      if (!key.startsWith(prefix)) {
+        m.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) await this.flush();
+  }
+
   async size(): Promise<number> {
     return (await this.load()).size;
   }
@@ -416,6 +430,7 @@ export const emptyStats = (): Stats => ({
   cacheHits: 0,
   repeatHits: 0,
   failures: 0,
+  fearUnanswered: 0,
   promptTokens: 0,
   completionTokens: 0,
   totalLatencyMs: 0,

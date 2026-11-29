@@ -223,7 +223,24 @@ describe('feedback overrides', () => {
     clickInBar('Interested');
     const fb = h.sent.find((m) => m.type === 'setFeedback') as any;
     expect(fb).toMatchObject({ verdict: 'keep', modelDecision: 'collapse', modelConfidence: noise().confidence });
-    expect(fb.classified).toEqual({ classification: noise(), model: 'm', promptVersion: PROMPT_VERSION });
+    expect(fb.classified).toEqual({ classification: noise(), model: 'm', promptVersion: PROMPT_VERSION, cause: 'noise' });
+  });
+
+  it('records the rule that hid the post, so a correction can be attributed to the fear axis', async () => {
+    const h = harness({}, () =>
+      cls({
+        decision: 'keep',
+        fear: 0.92,
+        confidence: 0.2,
+        signals: { evidence: 0.9, reasoning: 0.9, originality: 0.8, sensationalism: 0.1, engagement_bait: 0.1 },
+      }),
+    );
+    await h.controller.start();
+    await settled();
+    expect(h.controller.pageStats().collapsedFear).toBeGreaterThan(0);
+    clickInBar('Interested');
+    const fb = h.sent.find((m) => m.type === 'setFeedback') as any;
+    expect(fb).toMatchObject({ verdict: 'keep', classified: { cause: 'fear' } });
   });
 
   it('"Low quality" in review mode also sends the classification', async () => {
@@ -416,7 +433,10 @@ describe('untrusted content', () => {
     await settled();
     const root = shadowRootOf(bars()[0]!)!;
     expect(root.querySelector('img, script')).toBeNull();
-    expect(root.textContent).toContain('<img src=x');
+    // A collapse reason now comes from the rule that fired, so a model-supplied sentence is not rendered at all;
+    // it must still never reach the DOM as markup.
+    expect(root.textContent).not.toContain('onerror');
+    expect(root.textContent).toContain('Collapsed');
     expect((window as any).__pwned).toBeUndefined();
   });
 

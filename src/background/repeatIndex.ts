@@ -183,6 +183,24 @@ export class RepeatIndex {
     await this.flush();
   }
 
+  /**
+   * Drop entries made under another prompt version, on first load after an upgrade. Signatures can never match across
+   * scopes, so they only occupy the entry cap. Compared on the entry's scope field, never on a key prefix: model ids
+   * may contain "|" and keys split at the last one.
+   */
+  async purgeOtherPrompts(version: string): Promise<void> {
+    const m = await this.load();
+    const prefix = `${version}|`;
+    let changed = false;
+    for (const [key, e] of m) {
+      if (!e.scope.startsWith(prefix)) {
+        m.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) await this.flush();
+  }
+
   async size(): Promise<number> {
     return (await this.load()).size;
   }

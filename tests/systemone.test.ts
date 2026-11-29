@@ -48,6 +48,8 @@ describe('systemOneBody', () => {
     expect(body.state.post).toEqual({ text: 'Ship it', quoted: 'original' });
     expect(body.questions.noise.type).toBe('noul');
     expect(body.questions.standout.type).toBe('noul');
+    expect(body.questions.fear.type).toBe('noul');
+    expect(body.questions.fear.instructions).toMatch(/reader's own job/);
     expect(body.questions.verdict).toBeUndefined(); // a three-way choice hedges on real posts
     for (const s of ['originality', 'evidence', 'reasoning', 'sensationalism', 'engagement_bait']) {
       expect(body.questions[s].type).toBe('score');
@@ -57,6 +59,12 @@ describe('systemOneBody', () => {
     expect(body.questions.reason).toBeUndefined();
     expect(body.questions.usefulness).toBeUndefined(); // no decision consults it
     expect(JSON.stringify(body.questions)).not.toContain('Ship it'); // post text never in the questions
+  });
+
+  it('omits the fear question for a provider that rejected it', () => {
+    const body = systemOneBody('jev-1.14', { text: 'Ship it' }, false) as any;
+    expect(body.questions.fear).toBeUndefined();
+    expect(body.questions.noise.type).toBe('noul'); // the rest of the request is unchanged
   });
 });
 
@@ -111,6 +119,14 @@ describe('parseSystemOne', () => {
     expect(() => parseSystemOne({})).toThrow(ParseError);
     expect(() => parseSystemOne({ answers: { noise: { noul: 0.9 } } })).toThrow(ParseError); // standout missing
     expect(() => parseSystemOne({ answers: { noise: { noul: 'yes' }, standout: { noul: 0.1 } } })).toThrow(ParseError);
+  });
+
+  it('keeps the fear probability when it is a usable number, and omits it otherwise', () => {
+    const base = (fear: unknown) => ({ answers: { noise: { noul: 0.2 }, standout: { noul: 0.1 }, fear } });
+    expect(parseSystemOne(base({ noul: 0.75 })).fear).toBe(0.75);
+    expect('fear' in parseSystemOne(base(undefined))).toBe(false);
+    expect('fear' in parseSystemOne(base({ noul: 1.2 }))).toBe(false); // out of range
+    expect('fear' in parseSystemOne(base({ noul: 'high' }))).toBe(false); // not a number
   });
 });
 

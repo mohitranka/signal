@@ -294,3 +294,18 @@ describe('a verdict copied from a similar post (T8)', () => {
     expect(src).toMatch(/\.bar \.note \{[^}]*flex: 1 0 100%/);
   });
 });
+
+describe('fear and hype name themselves', () => {
+  it('a fear collapse shows the fear score, not the model confidence in "noise"', () => {
+    presenter.apply(post, view({ outcome: 'collapse', reason: 'Bad news or a warning framed to alarm.', confidence: 0.2, fear: 0.84, cause: 'fear', decidingScore: 0.84 }), actions());
+    expect(bar().querySelector('.label')!.textContent).toBe('Signal: would collapse · fear 84%');
+    expect(bar().querySelector('.reason')!.getAttribute('title')).toContain('fear 84%');
+  });
+
+  it('the collapsed bar names the axis, while the quality rule keeps its old label', () => {
+    presenter.apply(post, view({ outcome: 'collapse', review: false, cause: 'fear' }), actions());
+    expect(bar().querySelector('.label')!.textContent).toBe('Collapsed · fear');
+    presenter.apply(post, view({ outcome: 'collapse', review: false, cause: 'noise' }), actions());
+    expect(bar().querySelector('.label')!.textContent).toBe('Collapsed');
+  });
+});

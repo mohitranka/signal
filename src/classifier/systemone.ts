@@ -46,12 +46,26 @@ const STANDOUT = {
   },
 } as const;
 
+/**
+ * The fear axis. It is deliberately about the reader's own prospects, not about how negative or how well argued the
+ * post is: capability pessimism ("agents cannot do X yet") is excluded, and an actionable warning is included.
+ */
+const FEAR = {
+  instructions:
+    "Does this post push fear or anxiety about the reader's own job, income, industry or economy — through bad news, warnings or doom — even when it is well argued or names an action to take? Ignore politics, personal misfortune and pessimism about a technical capability.",
+  criteria: {
+    true: "Primarily alarm about the reader's livelihood, industry or economy.",
+    false: 'Politics, personal misfortune, technical assessment, ordinary news, or unclear.',
+  },
+} as const;
+
 /** Sentences the feed can show, chosen in code from the verdict and signals (never picked alongside the verdict). */
 const REASONS = {
   insight: 'A specific insight or firsthand evidence.',
   hype: 'Unsupported hype or a sweeping prediction.',
   generic: 'Generic thought leadership with no specifics.',
   bait: 'Engagement bait: asks for reactions without substance.',
+  fear: 'Bad news or a warning framed to alarm.',
 };
 
 /** How strongly a signal is present: three levels, mapped to 0, 0.5 and 1. */
@@ -68,7 +82,7 @@ const SIGNAL_QUESTION: Record<(typeof ASKED_SIGNALS)[number], string> = {
   engagement_bait: 'How much does it provoke reactions or ask for likes, comments or shares without substance?',
 };
 
-export function systemOneBody(model: string, input: PostInput): Record<string, unknown> {
+export function systemOneBody(model: string, input: PostInput, fearSupported = true): Record<string, unknown> {
   // No reason question: independent questions cannot see one another's answers, so a reason category picked alongside
   // the verdict can contradict it (a "collapse" justified as "a substantive critique"). The reason is derived from the
   // verdict and signals instead — see reasonFor — so it always agrees with what the bar says.
@@ -76,6 +90,9 @@ export function systemOneBody(model: string, input: PostInput): Record<string, u
     noise: { type: 'noul', ...NOISE },
     standout: { type: 'noul', ...STANDOUT },
   };
+  // Omitted entirely for a provider that rejected it: asking a question the provider drops costs nothing but makes
+  // every response look like an omission.
+  if (fearSupported) questions.fear = { type: 'noul', ...FEAR };
   for (const name of ASKED_SIGNALS) {
     questions[name] = { type: 'score', instructions: SIGNAL_QUESTION[name], criteria: LEVELS };
   }
@@ -87,6 +104,16 @@ export function systemOneBody(model: string, input: PostInput): Record<string, u
  * The sentence the feed shows. Deriving it keeps it consistent with the verdict: the policy only collapses posts whose
  * evidence and reasoning are both below the substance veto, so a collapse can never be described as substantive.
  */
+/**
+ * The sentence the feed shows. `classification.reason` is the model-side description; when the policy collapses a
+ * post it replaces that sentence with the one for the rule that fired, so the bar can never describe a fear collapse
+ * with a quality sentence.
+ */
+export function collapseReason(cause: 'fear' | 'hype' | 'noise', s: Signals): string {
+  if (cause === 'fear') return REASONS.fear!;
+  return reasonFor('collapse', s);
+}
+
 export function reasonFor(decision: Decision, s: Signals): string {
   if (decision === 'collapse') {
     if (s.engagement_bait >= 0.6 && s.engagement_bait >= s.sensationalism) return REASONS.bait!;
@@ -125,5 +152,13 @@ export function parseSystemOne(payload: unknown): Classification {
     const score = a[name]?.score; // 0..2 on the LEVELS rubric
     if (isNum(score)) signals[name] = clamp01(score / (LEVELS.length - 1));
   }
-  return { decision, confidence: clamp01(confidence), reason: reasonFor(decision, signals), signals };
+  const fear = a.fear?.noul;
+  return {
+    decision,
+    confidence: clamp01(confidence),
+    reason: reasonFor(decision, signals),
+    signals,
+    // Absent means "not assessed". Never 0.5: the rule fires above a threshold, so a default would be a decision.
+    ...(isNum(fear) && fear >= 0 && fear <= 1 ? { fear: clamp01(fear) } : {}),
+  };
 }

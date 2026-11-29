@@ -356,6 +356,7 @@ export class ClassifyService {
       await this.deps.stats.bump({
         httpRequests: out.httpRequests,
         classified: 1,
+        ...(settings.fearSupported !== false && out.classification.fear === undefined ? { fearUnanswered: 1 } : {}),
         promptTokens: out.promptTokens,
         completionTokens: out.completionTokens,
         totalLatencyMs: out.latencyMs,
@@ -388,14 +389,37 @@ export class ClassifyService {
   }
 
   /** Round-trip a harmless synthetic post; touches neither cache nor statistics. */
-  async testConnection(): Promise<{ ok: true; latencyMs: number; decision: string } | { ok: false; kind: string; message: string }> {
+  async testConnection(): Promise<
+    | { ok: true; latencyMs: number; decision: string; fearSupported: boolean; warning?: string }
+    | { ok: false; kind: string; message: string }
+  > {
     const settings = await this.deps.loadSettings();
     const problem = configProblem(settings);
     if (problem) return { ok: false, kind: 'config', message: problem };
+    const probe = 'Our team shipped a database migration last week. We measured p99 latency before and after: 180ms down to 95ms, mostly from removing an N+1 query.';
+    // Always ask the fear question here, even when a previous test recorded it as unsupported: this is the one place
+    // that can discover a provider or model started answering it.
     try {
-      const out = await classifyPost(settings, { text: 'Our team shipped a database migration last week. We measured p99 latency before and after: 180ms down to 95ms, mostly from removing an N+1 query.' }, { ...this.deps.http, maxRetries: 0 });
-      return { ok: true, latencyMs: out.latencyMs, decision: out.classification.decision };
+      const out = await classifyPost({ ...settings, fearSupported: true }, { text: probe }, { ...this.deps.http, maxRetries: 0 });
+      const fearSupported = out.classification.fear !== undefined;
+      return {
+        ok: true,
+        latencyMs: out.latencyMs,
+        decision: out.classification.decision,
+        fearSupported,
+        ...(fearSupported ? {} : { warning: `${settings.model} did not answer the fear question; the fear rule stays off for it.` }),
+      };
     } catch (e) {
+      // A 4xx rejection of the added question is not a broken configuration: keep the provider usable without fear.
+      if (e instanceof ClassifierError && e.kind === 'config') {
+        return {
+          ok: true,
+          latencyMs: 0,
+          decision: '',
+          fearSupported: false,
+          warning: `${settings.model} rejected the fear question (${e.message}); the fear rule stays off for it.`,
+        };
+      }
       if (e instanceof ClassifierError) return { ok: false, kind: e.kind, message: e.message };
       return { ok: false, kind: 'network', message: (e as Error).message };
     }

@@ -30,7 +30,13 @@ export function coerceClassification(obj: unknown): Classification {
     // A missing signal is neutral (0.5) so it neither unlocks nor blocks a collapse by itself.
     signals[name] = isNum(v) ? clamp01(v) : 0.5;
   }
-  return { decision: o.decision as Decision, confidence: o.confidence, reason, signals };
+  return {
+    decision: o.decision as Decision,
+    confidence: o.confidence,
+    reason,
+    signals,
+    ...(isNum(o.fear) && o.fear >= 0 && o.fear <= 1 ? { fear: o.fear } : {}),
+  };
 }
 
 const MAX_MODEL_LENGTH = 200;
@@ -64,7 +70,14 @@ export function parseRecord(x: unknown): ClassificationRecord | null {
     return null;
   }
   const repeatOf = parseRepeatOf(r.repeatOf);
-  return { classification, model: r.model, promptVersion: r.promptVersion, ...(repeatOf ? { repeatOf } : {}) };
+  const cause = r.cause === 'fear' || r.cause === 'hype' || r.cause === 'noise' ? r.cause : undefined;
+  return {
+    classification,
+    model: r.model,
+    promptVersion: r.promptVersion,
+    ...(repeatOf ? { repeatOf } : {}),
+    ...(cause ? { cause } : {}),
+  };
 }
 
 /**

@@ -138,6 +138,8 @@ export const chatResponse = (content: string, usage = { prompt_tokens: 100, comp
         reasoning: score(s.reasoning ?? 0.5),
         sensationalism: score(s.sensationalism ?? 0.5),
         engagement_bait: score(s.engagement_bait ?? 0.5),
+        // Only when the fixture carries one: absence is how a provider that ignores the question behaves.
+        ...(typeof c.fear === 'number' ? { fear: { type: 'noul' as const, noul: c.fear } } : {}),
       },
       usage: { input_tokens: usage.prompt_tokens, output_tokens: usage.completion_tokens },
     }),

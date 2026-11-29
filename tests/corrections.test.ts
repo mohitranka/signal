@@ -142,9 +142,9 @@ describe('correctionReport', () => {
   it('counts, per sensitivity, worth-keeping posts that would be collapsed and low-quality posts that would stay', () => {
     const r = correctionReport(partitionCorrections(items, target).included);
     expect(r.rows).toEqual([
-      { sensitivity: 'relaxed', wronglyHidden: 2, missed: 1 },
-      { sensitivity: 'balanced', wronglyHidden: 2, missed: 1 },
-      { sensitivity: 'strict', wronglyHidden: 2, missed: 1 },
+      { sensitivity: 'relaxed', wronglyHidden: 2, missed: 1, wronglyHiddenByCause: expect.any(Object) },
+      { sensitivity: 'balanced', wronglyHidden: 2, missed: 1, wronglyHiddenByCause: expect.any(Object) },
+      { sensitivity: 'strict', wronglyHidden: 2, missed: 1, wronglyHiddenByCause: expect.any(Object) },
     ]);
     expect(r.keptTotal).toBe(3);
     expect(r.lowQualityTotal).toBe(3);
@@ -225,9 +225,9 @@ describe('corrections on copied verdicts are counted separately (T10)', () => {
     const r = correctionReport(partitionCorrections(withCopied, target).included);
     expect(r.copiedTotal).toBe(2);
     expect(r.rows).toEqual([
-      { sensitivity: 'relaxed', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1 },
-      { sensitivity: 'balanced', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1 },
-      { sensitivity: 'strict', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1 },
+      { sensitivity: 'relaxed', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1, wronglyHiddenByCause: expect.any(Object) },
+      { sensitivity: 'balanced', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1, wronglyHiddenByCause: expect.any(Object) },
+      { sensitivity: 'strict', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1, wronglyHiddenByCause: expect.any(Object) },
     ]);
     expect(r.keptTotal).toBe(4);
     expect(r.lowQualityTotal).toBe(4);
@@ -236,7 +236,7 @@ describe('corrections on copied verdicts are counted separately (T10)', () => {
   it('without copied corrections: copiedTotal is 0 and the rows keep their previous shape', () => {
     const r = correctionReport(partitionCorrections(items, target).included);
     expect(r.copiedTotal).toBe(0);
-    for (const row of r.rows) expect(Object.keys(row).sort()).toEqual(['missed', 'sensitivity', 'wronglyHidden']);
+    for (const row of r.rows) expect(Object.keys(row).sort()).toEqual(['missed', 'sensitivity', 'wronglyHidden', 'wronglyHiddenByCause']);
   });
 
   it('feedbackToInputs keeps repeatOf; a malformed one counts as not copied', () => {

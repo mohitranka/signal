@@ -151,17 +151,26 @@ export class FeedController {
     let classified = 0,
       collapsed = 0,
       highlighted = 0,
-      failed = 0;
+      failed = 0,
+      collapsedFear = 0,
+      collapsedHype = 0,
+      collapsedNoise = 0;
     for (const st of this.posts.values()) {
       if (st.status === 'failed') failed++;
       const v = this.viewFor(st);
       if (st.status !== 'done' || !v) continue;
       classified++;
       // Count what is actually on screen: not posts you revealed or expanded, nor Review-mode annotations.
-      if (isCollapsedView(v)) collapsed++;
+      if (isCollapsedView(v)) {
+        collapsed++;
+        // Promoted and user-marked posts have no rule; only model verdicts are attributed.
+        if (v.cause === 'fear') collapsedFear++;
+        else if (v.cause === 'hype') collapsedHype++;
+        else if (v.cause === 'noise') collapsedNoise++;
+      }
       if (isHighlightedView(v)) highlighted++;
     }
-    return { tracked: this.posts.size, classified, collapsed, highlighted, failed };
+    return { tracked: this.posts.size, classified, collapsed, highlighted, failed, collapsedFear, collapsedHype, collapsedNoise };
   }
 
   // ---- scanning -----------------------------------------------------------------------------
@@ -509,6 +518,9 @@ export class FeedController {
       modelDecision: r.modelDecision,
       confidence: c.confidence,
       signals: c.signals,
+      ...(c.fear !== undefined ? { fear: c.fear } : {}),
+      ...(r.cause ? { cause: r.cause } : {}),
+      ...(r.decidingScore !== undefined ? { decidingScore: r.decidingScore } : {}),
       ...(r.veto ? { veto: r.veto } : {}),
       review,
       revealed: keptVisible,
@@ -561,13 +573,26 @@ export class FeedController {
     const previous = this.feedback.get(fp) ?? null;
     this.applyOverride(fp, verdict);
     const rec = verdict === null ? undefined : st.record;
+    // Record the rule that hid it, so a correction can be attributed later. Recomputed here because the stored
+    // classification itself carries only the model's own verdict.
+    const cause =
+      rec && this.settings
+        ? (() => {
+            const r = decide(rec.classification, {
+              sensitivity: this.settings!.sensitivity,
+              highlightEnabled: this.settings!.highlight,
+              collapseThreshold: this.settings!.collapseConfidence,
+            });
+            return r.outcome === 'collapse' ? r.cause : undefined;
+          })()
+        : undefined;
     void this.d
       .send({
         type: 'setFeedback',
         fp,
         verdict,
         sample: st.input.text,
-        ...(rec ? { modelDecision: rec.classification.decision, modelConfidence: rec.classification.confidence, classified: rec } : {}),
+        ...(rec ? { modelDecision: rec.classification.decision, modelConfidence: rec.classification.confidence, classified: cause ? { ...rec, cause } : rec } : {}),
       })
       .then((r) => {
         // Not saved (feedback is full): do not show an override that will vanish on reload.

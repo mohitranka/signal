@@ -1,4 +1,5 @@
 import type { BackgroundMessage } from '../shared/types';
+import { PROMPT_VERSION } from '../classifier/prompt';
 import { badgeText } from './badge';
 import { ClassifyService } from './classifyService';
 import { createHandler } from './handlers';
@@ -16,6 +17,10 @@ const feedback = new FeedbackStore(local);
 const stats = new StatsStore(chromeKV(chrome.storage.session));
 const repeats = new RepeatIndex(local);
 const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, repeats });
+
+// A new prompt version makes every cached verdict and signature unusable. Drop them on first load; a rollback to the
+// previous build therefore starts cold (docs/designs/filter-fear-appeals.md).
+void Promise.all([cache.purgeOtherPrompts(PROMPT_VERSION), repeats.purgeOtherPrompts(PROMPT_VERSION)]).catch(() => {});
 
 /** "ON" on the toolbar icon of every tab Signal is actually running in (see badge.ts). */
 function setBadge(tabId: number, url: string | undefined, enabled: boolean): void {

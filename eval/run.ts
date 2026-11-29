@@ -19,6 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { baselineClassify } from './baseline';
 import { Prediction, formatMetrics, loadDataset, score, toInput, usageSummary, type Row } from './lib';
 import { classifyPost } from '../src/classifier/client';
+import { PROMPT_VERSION } from '../src/classifier/prompt';
 import { printable } from '../src/classifier/parse';
 import { TaskQueue } from '../src/classifier/queue';
 import { MIN_PER_SIDE, correctionReport, groupCorrections, rowsToInputs } from '../src/corrections';
@@ -40,7 +41,7 @@ async function main() {
     preds = JSON.parse(readFileSync(rescore, 'utf8')).predictions;
   } else {
     const file = opt('file') ?? `eval/${opt('split') ?? 'dev'}.jsonl`;
-    let rows: Row[] = loadDataset(file);
+    let rows: Row[] = loadDataset(file, { requireFear: mode === 'llm' });
     const limit = Number(opt('limit') ?? 0);
     if (limit > 0) rows = rows.slice(0, limit);
     console.log(`dataset ${file}: ${rows.length} rows (${rows.filter((r) => r.source === 'synthetic').length} synthetic)`);
@@ -108,6 +109,9 @@ function reportStored(rows: Row[]): void {
   for (const g of groups) {
     const n = g.included.length;
     console.log(`\ngroup model=${printable(g.model)} prompt=${printable(g.promptVersion)}: ${n} row${n === 1 ? '' : 's'}`);
+    if (g.promptVersion !== PROMPT_VERSION) {
+      console.log(`  note: this group predates prompt ${PROMPT_VERSION}; the fear rule is inert for it.`);
+    }
     for (const s of ['relaxed', 'balanced', 'strict'] as const) console.log(formatMetrics(s, score(g.included, s)));
     const r = correctionReport(g.included);
     console.log(`  corrections: ${r.rows.map((x) => `${x.sensitivity} hidden ${x.wronglyHidden}/${r.keptTotal} missed ${x.missed}/${r.lowQualityTotal}`).join(' | ')}`);

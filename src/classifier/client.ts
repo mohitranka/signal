@@ -22,6 +22,8 @@ export interface ClientConfig {
   model: string;
   apiKey: string;
   timeoutMs: number;
+  /** Ask the fear question. false when Test connection recorded that the provider rejects or omits it. */
+  fearSupported?: boolean;
 }
 
 export interface ClientDeps {
@@ -98,7 +100,7 @@ async function attempt(
       res = await fetchImpl(systemOneUrl(cfg.endpoint), {
         method: 'POST',
         headers,
-        body: JSON.stringify(systemOneBody(cfg.model, input)),
+        body: JSON.stringify(systemOneBody(cfg.model, input, cfg.fearSupported !== false)),
         signal: ctrl.signal,
         credentials: 'omit',
       });

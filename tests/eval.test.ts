@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadDataset, score, type Prediction, type Row } from '../eval/lib';
 import { cls, gem, noise } from './helpers';
 
@@ -19,9 +22,22 @@ describe('evaluation datasets', () => {
   it('labels every synthetic row as synthetic and keeps all three labels well represented', () => {
     for (const set of [dev, test]) {
       expect(set.every((r) => r.source === 'synthetic')).toBe(true);
+      // Every row a quality run scores carries the descriptive fear label.
+      expect(set.every((r) => typeof r.fear === 'boolean')).toBe(true);
       for (const l of ['collapse', 'keep', 'highlight'] as const) expect(set.filter((r) => r.label === l).length).toBeGreaterThanOrEqual(10);
       expect(set.filter((r) => r.adversarial).length).toBeGreaterThanOrEqual(8);
     }
+  });
+
+  it('requires the fear label only on synthetic rows when asked, with the row id in the error', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'signal-eval-'));
+    const file = join(dir, 'rows.jsonl');
+    const base = { id: 'x1', source: 'synthetic', label: 'keep', text: 'A post.' };
+    writeFileSync(file, JSON.stringify(base) + '\n');
+    expect(() => loadDataset(file)).not.toThrow();
+    expect(() => loadDataset(file, { requireFear: true })).toThrow(/x1/);
+    writeFileSync(file, JSON.stringify({ ...base, fear: true }) + '\n');
+    expect(loadDataset(file, { requireFear: true })[0]!.fear).toBe(true);
   });
   it('covers the required topic areas in each split', () => {
     const wanted = ['ai-hype', 'ai-doom', 'economics', 'politics', 'philosophy', 'science', 'management', 'career', 'motivational', 'engagement', 'product-announcement', 'promotional', 'short-insight', 'long-empty', 'incident|engineering', 'research'];

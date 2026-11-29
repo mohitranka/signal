@@ -106,8 +106,13 @@ export function createHandler(d: HandlerDeps) {
         d.notifyTabs();
         return toPublic(after);
       }
-      case 'testConnection':
-        return d.service.testConnection();
+      case 'testConnection': {
+        const r = await d.service.testConnection();
+        // One probe decides whether the fear question is asked at all from now on. A rejected or unanswered question
+        // must not make the provider look broken.
+        if (r.ok) await d.settings.save({ fearSupported: r.fearSupported }).catch(() => {});
+        return r;
+      }
       case 'listModels':
         return d.service.listModels();
       case 'getStats': {

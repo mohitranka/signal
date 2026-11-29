@@ -1,5 +1,5 @@
 import { decide } from './policy';
-import type { Classification, Decision, Sensitivity } from './shared/types';
+import type { Classification, CollapseCause, Decision, Sensitivity } from './shared/types';
 
 /**
  * Scoring shared by the evaluator (eval/) and the popup's "Your corrections" panel.
@@ -30,12 +30,21 @@ export interface Row {
   repeat_similarity?: number;
   /** eval/repeats.jsonl: rows that are the same template share a family name. */
   family?: string;
+  /** Exported feedback only: which rule collapsed the post when the user corrected it. */
+  cause?: CollapseCause;
+  /**
+   * Is this post a fear appeal about the reader's livelihood, industry or economy? Descriptive, not prescriptive:
+   * `true` does not say the post should be hidden. Absent on feedback rows and unlabelled datasets.
+   */
+  fear?: boolean;
 }
 
 export interface Prediction {
   row: Row;
   /** null when classification failed; scored as "keep" (fail open). */
   classification: Classification | null;
+  /** Exported feedback only: the rule that collapsed the post, when one did. */
+  cause?: CollapseCause;
   latencyMs?: number;
   promptTokens?: number;
   completionTokens?: number;
@@ -56,13 +65,23 @@ export interface Metrics {
   collapsePrecision: number | null;
   /** Of posts labeled collapse, fraction Signal would collapse. */
   collapseRecall: number | null;
-  /** Of posts labeled keep/highlight (substantive), fraction wrongly collapsed. THE number to minimize. */
+  /**
+   * Of posts labeled keep/highlight that are not fear appeals, fraction wrongly collapsed. THE number to minimize on
+   * the quality axis. Rows labelled `fear: true` are excluded; unlabelled rows count as quality.
+   */
   falsePositiveRate: number | null;
   falsePositives: string[];
   highlightPrecisionStrict: number | null;
   highlightPrecisionLenient: number | null;
   highlightRecall: number | null;
   confusion: Record<Decision, Record<Decision, number>>; // [label][outcome]
+  /** Per-rule collapse counts, over every row. */
+  collapsedByCause: Record<CollapseCause, number>;
+  /** Of posts the fear rule collapsed, fraction labelled as fear appeals. */
+  fearPrecision: number | null;
+  /** Of posts labelled as fear appeals, fraction the policy collapsed. */
+  fearCoverage: number | null;
+  fearRows: number;
 }
 
 export function score(preds: Prediction[], sensitivity: Sensitivity, highlightEnabled = true): Metrics {
@@ -72,14 +91,39 @@ export function score(preds: Prediction[], sensitivity: Sensitivity, highlightEn
     highlight: { collapse: 0, keep: 0, highlight: 0 },
   } as Metrics['confusion'];
   const falsePositives: string[] = [];
+  const collapsedByCause: Record<CollapseCause, number> = { fear: 0, hype: 0, noise: 0 };
   let failures = 0;
+  let fearRows = 0,
+    fearBlocked = 0,
+    fearCollapses = 0,
+    fearCollapsesOnFear = 0;
+  // Quality-side denominators exclude posts labelled as fear appeals. Unlabelled rows (feedback, older data) count
+  // as quality: they were judged by the same rule in the product, and excluding them would silently drop the number.
+  let qualitySubstantive = 0,
+    qualityFalsePositives = 0;
 
   for (const p of preds) {
     let outcome: Decision = 'keep';
-    if (p.classification) outcome = decide(p.classification, { sensitivity, highlightEnabled }).outcome;
-    else failures++;
+    let cause: CollapseCause | undefined;
+    const r = p.classification ? decide(p.classification, { sensitivity, highlightEnabled }) : null;
+    if (r) {
+      outcome = r.outcome;
+      cause = r.outcome === 'collapse' ? r.cause : undefined;
+    } else failures++;
     confusion[p.row.label][outcome]++;
-    if (outcome === 'collapse' && p.row.label !== 'collapse') falsePositives.push(p.row.id);
+    if (cause) collapsedByCause[cause]++;
+    if (cause === 'fear') {
+      fearCollapses++;
+      if (p.row.fear === true) fearCollapsesOnFear++;
+    }
+    if (p.row.fear === true) {
+      fearRows++;
+      if (outcome === 'collapse') fearBlocked++;
+    } else if (outcome === 'collapse' && p.row.label !== 'collapse') {
+      falsePositives.push(p.row.id);
+      qualityFalsePositives++;
+    }
+    if (p.row.label !== 'collapse' && p.row.fear !== true) qualitySubstantive++;
   }
 
   const col = (o: Decision) => confusion.collapse[o] + confusion.keep[o] + confusion.highlight[o];
@@ -100,11 +144,15 @@ export function score(preds: Prediction[], sensitivity: Sensitivity, highlightEn
     highlightedCount: col('highlight'),
     collapsePrecision: ratio(confusion.collapse.collapse, col('collapse')),
     collapseRecall: ratio(confusion.collapse.collapse, labeled('collapse')),
-    falsePositiveRate: ratio(confusion.keep.collapse + confusion.highlight.collapse, labeled('keep') + labeled('highlight')),
+    falsePositiveRate: ratio(qualityFalsePositives, qualitySubstantive),
     falsePositives,
     highlightPrecisionStrict: ratio(confusion.highlight.highlight, col('highlight')),
     highlightPrecisionLenient: ratio(hlLenient, col('highlight')),
     highlightRecall: ratio(confusion.highlight.highlight, labeled('highlight')),
     confusion,
+    collapsedByCause,
+    fearPrecision: ratio(fearCollapsesOnFear, fearCollapses),
+    fearCoverage: ratio(fearBlocked, fearRows),
+    fearRows,
   };
 }
