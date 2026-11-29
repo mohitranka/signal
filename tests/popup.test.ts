@@ -272,7 +272,7 @@ describe('header and controls', () => {
     await load();
     await pick('mode', 'review');
     expect(sent.find((m) => m.type === 'saveSettings' && m.patch.mode === 'review')).toBeTruthy();
-    expect($('modeHelp').textContent).toBe('Annotates posts. Nothing is hidden.');
+    expect($('modeHelp').textContent).toBe('Model verdicts only annotate. Promotions and recognised announcements still hide.');
     expect($('statusLine').textContent).toBe('Reviewing · ≥50%');
 
     const input = ($('collapseThreshold') as HTMLInputElement);
@@ -293,6 +293,32 @@ describe('header and controls', () => {
       await flush();
       expect(sent.some((m) => m.type === 'saveSettings' && m.patch[id] === false)).toBe(true);
     }
+  });
+
+  it('never overwrites unsaved model fields when a filtering switch is saved', async () => {
+    setup();
+    await load();
+    $('endpoint').value = 'https://typed.example/v1';
+    $('model').value = 'typed-model';
+    $('apiKey').value = 'sk-typed';
+    $('backupApiKey').value = 'sk-backup-typed';
+    $('highlight').checked = false;
+    $('highlight').dispatchEvent(new Event('change'));
+    await flush();
+    expect($('endpoint').value).toBe('https://typed.example/v1');
+    expect($('model').value).toBe('typed-model');
+    expect($('apiKey').value).toBe('sk-typed');
+    expect($('backupApiKey').value).toBe('sk-backup-typed');
+  });
+
+  it('refills the model form after an explicit model save, clearing the key fields', async () => {
+    setup();
+    await load();
+    $('apiKey').value = 'sk-typed';
+    $('save').click();
+    await flush();
+    expect($('apiKey').value).toBe('');
+    expect(sent.find((m) => m.type === 'saveSettings' && m.patch.apiKey === 'sk-typed')).toBeTruthy();
   });
 
   it('shows the configured model in the Model chip (last path segment, full name on hover)', async () => {

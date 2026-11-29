@@ -18,7 +18,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className 
 }
 
 const MODE_HELP: Record<Mode, string> = {
-  review: 'Annotates posts. Nothing is hidden.',
+  review: 'Model verdicts only annotate. Promotions and recognised announcements still hide.',
   active: 'Collapses confident low-quality posts.',
 };
 /** The thresholds in force: one collapse threshold, with fear a fixed offset above it. */
@@ -56,13 +56,21 @@ function renderHeader(s: PublicSettings): void {
   } else line.textContent = `${s.mode === 'review' ? 'Reviewing' : 'Filtering'} · ≥${Math.round(s.collapseConfidence * 100)}%`;
 }
 
-function fill(s: PublicSettings): void {
+/** Controls an immediate save changes. Kept apart from the model form so autosave never overwrites unsaved edits. */
+function renderFiltering(s: PublicSettings): void {
   settings = s;
   $<HTMLInputElement>('enabled').checked = s.enabled;
   for (const r of radios('mode')) r.checked = r.value === s.mode;
   $('modeHelp').textContent = MODE_HELP[s.mode];
   $('sensHelp').textContent = helpFor(s);
   $<HTMLInputElement>('highlight').checked = s.highlight;
+  $<HTMLInputElement>('collapseThreshold').value = s.collapseConfidence == null ? '' : String(Math.round(s.collapseConfidence * 100));
+  $<HTMLInputElement>('repeats').checked = s.repeats === true;
+  renderHeader(s);
+}
+
+function fill(s: PublicSettings): void {
+  renderFiltering(s);
   $<HTMLInputElement>('endpoint').value = s.endpoint;
   $<HTMLInputElement>('model').value = s.model;
   const key = $<HTMLInputElement>('apiKey');
@@ -72,8 +80,6 @@ function fill(s: PublicSettings): void {
   $<HTMLInputElement>('timeoutS').value = String(s.timeoutMs / 1000);
   $<HTMLInputElement>('inputPrice').value = s.inputPricePerM === null ? '' : String(s.inputPricePerM);
   $<HTMLInputElement>('outputPrice').value = s.outputPricePerM === null ? '' : String(s.outputPricePerM);
-  $<HTMLInputElement>('collapseThreshold').value = s.collapseConfidence == null ? '' : String(Math.round(s.collapseConfidence * 100));
-  $<HTMLInputElement>('repeats').checked = s.repeats === true;
   $<HTMLInputElement>('backupEndpoint').value = s.backupEndpoint ?? '';
   $<HTMLInputElement>('backupModel').value = s.backupModel ?? '';
   const backupKey = $<HTMLInputElement>('backupApiKey');
@@ -88,13 +94,17 @@ function fill(s: PublicSettings): void {
   chip.title = s.model || 'No model configured';
   chip.classList.toggle('warn', !s.model);
   if (!s.model) $<HTMLDetailsElement>('llm').open = true;
-
-  renderHeader(s);
 }
 
+/** Model-form settings are only refilled by a save that includes them; filtering autosave leaves drafts alone. */
+const MODEL_FIELDS: (keyof Settings)[] = [
+  'endpoint', 'model', 'apiKey', 'backupEndpoint', 'backupModel', 'backupApiKey', 'concurrency', 'timeoutMs', 'inputPricePerM', 'outputPricePerM',
+];
+
 async function patch(p: Partial<Settings>): Promise<void> {
-  fill(await send<PublicSettings>({ type: 'saveSettings', patch: p }));
-  // Sensitivity marks the current row; a new model changes what can be scored.
+  const next = await send<PublicSettings>({ type: 'saveSettings', patch: p });
+  if (MODEL_FIELDS.some((k) => k in p)) fill(next);
+  else renderFiltering(next);
   renderCorrections();
 }
 
@@ -378,10 +388,7 @@ function renderCorrections(): void {
       : `Already fits: ≥${pct}% · mark applied`;
     const q = Math.round(current.quality * 100);
     const f = Math.round(current.fear * 100);
-    const inForce =
-      settings.collapseConfidence != null
-        ? `In force from the Advanced field: quality ≥${q}%, fear ≥${f}%. Clear that field to undo.`
-        : `In force: quality ≥${q}%, fear ≥${f}% (the presets).`;
+    const inForce = `In force: quality ≥${q}%, fear ≥${f}%, set by the Filtering threshold.`;
     const effect = suggestion.changed
       ? ` Applying would change wrongly hidden ${suggestion.wronglyHidden.before} → ${suggestion.wronglyHidden.after}, caught ${suggestion.caught.before} → ${suggestion.caught.after}, missed ${suggestion.missed.before} → ${suggestion.missed.after}; fear would move to ≥${Math.round(suggestion.fearThreshold * 100)}%.`
       : '';
