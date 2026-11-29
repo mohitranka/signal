@@ -39,6 +39,13 @@ describe('fear rule', () => {
     expect(decide(cls(), opts).cause).toBeUndefined();
     expect(decide(cls({ decision: 'highlight' }), opts).cause).toBeUndefined();
   });
+
+  it('hype honours the substance veto: a practical post written in alarm is not bait', () => {
+    const substantial = cls({ decision: 'keep', signals: { sensationalism: 0.98, engagement_bait: 0.2, evidence: 0.8, reasoning: 0.7 } });
+    expect(decide(substantial, opts).outcome).toBe('keep');
+    const thin = cls({ decision: 'keep', signals: { sensationalism: 0.95, engagement_bait: 0.2, evidence: 0.2, reasoning: 0.1 } });
+    expect(decide(thin, opts)).toMatchObject({ outcome: 'collapse', cause: 'hype' });
+  });
 });
 
 describe('thresholdsFor', () => {

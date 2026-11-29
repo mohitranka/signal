@@ -26,10 +26,11 @@ export const FEAR_CONFIDENCE: Record<Sensitivity, number> = {
 export const HIGHLIGHT_CONFIDENCE = 0.6;
 
 /**
- * Obvious bait, whatever the model's confidence or its reasoning score: sensationalism or engagement bait this high
- * is noise by itself. Measured on both eval splits (dev and test): catches 20 of 24 noise posts with zero substantive
- * posts wrongly hidden, and catches the kind of hyped-news post a real feed is full of, which the model rates only
- * ~55% "confidently low quality" because it argues a mechanism.
+ * Obvious bait, whatever the model's confidence: sensationalism or engagement bait this high is noise by itself,
+ * UNLESS the model's own evidence/reasoning clear the substance veto. Measured on both eval splits: catches 20 of 24
+ * noise posts with zero substantive posts wrongly hidden. Real-feed data (61 corrections) then showed the gate hiding
+ * five practical or technical posts that carried evidence or reasoning, so it now honours the same veto as the quality
+ * rule instead of bypassing it.
  */
 export const HYPE_COLLAPSE = 0.9;
 
@@ -86,14 +87,15 @@ export function decide(c: Classification, opts: PolicyOptions): PolicyResult {
   }
 
   // Checked before the verdict: it is a property of the post, not of the model's confidence in calling it noise.
+  // It does NOT bypass the substance veto: a practical incident report written in alarm is not bait.
   const bait = Math.max(s.sensationalism, s.engagement_bait);
-  if (bait >= HYPE_COLLAPSE) {
+  const hasSubstance = Math.max(s.evidence, s.reasoning) >= SUBSTANCE_VETO[opts.sensitivity];
+  if (bait >= HYPE_COLLAPSE && !hasSubstance) {
     return { ...base, outcome: 'collapse', cause: 'hype', decidingScore: bait, reason: collapseReason('hype', s) };
   }
 
   if (c.decision === 'collapse') {
     const confident = c.confidence >= t.quality;
-    const hasSubstance = Math.max(s.evidence, s.reasoning) >= SUBSTANCE_VETO[opts.sensitivity];
     // Require positive evidence of noise, not merely absence of substance.
     const looksLikeNoise = bait >= 0.4 || s.originality <= 0.25;
     if (confident && !hasSubstance && looksLikeNoise) {

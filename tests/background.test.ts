@@ -57,8 +57,8 @@ describe('decision policy', () => {
 
   it('collapses obvious bait whatever the model said about it', () => {
     // 20/24 noise posts on both eval splits, zero substantive posts wrongly hidden.
-    const bait = cls({ decision: 'keep', confidence: 0.3, signals: { sensationalism: 0.3, engagement_bait: 0.95 } });
-    const hype = cls({ decision: 'keep', confidence: 0.4, signals: { sensationalism: 0.92, engagement_bait: 0.1 } });
+    const bait = cls({ decision: 'keep', confidence: 0.3, signals: { evidence: 0.2, reasoning: 0.2, sensationalism: 0.3, engagement_bait: 0.95 } });
+    const hype = cls({ decision: 'keep', confidence: 0.4, signals: { evidence: 0.2, reasoning: 0.2, sensationalism: 0.92, engagement_bait: 0.1 } });
     expect(decide(bait, opts('relaxed')).outcome).toBe('collapse');
     expect(decide(hype, opts('relaxed')).outcome).toBe('collapse');
     const near = cls({ decision: 'keep', confidence: 0.9, signals: { sensationalism: 0.85, engagement_bait: 0.1 } });

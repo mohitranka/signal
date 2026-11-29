@@ -14,7 +14,7 @@ Design rule: **a wrongly hidden good post costs more than a missed bad one.** An
 |---|---|
 | Extension builds and loads as MV3 | Builds (`dist/`). **Not yet loaded into a real Chrome by me**: no browser was available to the build environment. |
 | LinkedIn selectors | Written from public reference implementations and hand-made fixtures. **Not verified against a live feed.** Expect to touch `src/adapter/linkedin.ts` on first use. |
-| Automated tests | 614 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
+| Automated tests | 615 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
 | Classification quality | Measured on the synthetic dev set with Jev (below): 0% wrongly hidden at Balanced, 95.8% of noise caught. **Not measured on a real feed.** Run `npm run eval` before trusting Active mode. |
 | Browser-level E2E smoke test | **Not done.** See "Known limitations". |
 
@@ -109,9 +109,10 @@ and the popup's *Your corrections* still reports against the three presets. Empt
 Highlights need 0.60 as well: below that, certification launches and customer-event posts get highlighted.
 
 On top of the model's confidence, one signal rule applies at every sensitivity: **sensationalism ≥ 0.90 or engagement
-bait ≥ 0.90 collapses the post outright**, whatever the model thought. On both eval splits that catches 20 of 24 noise
-posts with zero substantive posts wrongly hidden, and it is what catches hyped announcements the decision model rates
-only ~55% "confidently low quality" (it gives such posts credit for explaining a mechanism).
+bait ≥ 0.90 collapses the post outright**, unless the model's own evidence or reasoning clear the substance veto for
+that sensitivity (a practical incident report written in alarm is not bait). On both eval splits that catches 20 of 24
+noise posts with zero substantive posts wrongly hidden. On a real feed it was hiding technical posts that carried
+evidence, which is why it now honours the same veto as the quality rule.
 
 The **fear rule** is checked before that hype rule and before the substance veto: a post whose fear probability passes
 its threshold collapses even when its evidence and reasoning are high. The reason shown is the rule's own ("Bad news or a
@@ -160,7 +161,7 @@ Reliability behaviours: posts stay visible while pending; classification starts 
 ## Tests
 
 ```bash
-npm test            # 614 tests
+npm test            # 615 tests
 npm run typecheck
 SIGNAL_TEST_SLOW_HASH=60 npm test   # same suite with fingerprinting slowed by 60 ms, as on a loaded machine
 ```
