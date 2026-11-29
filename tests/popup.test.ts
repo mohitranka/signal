@@ -609,7 +609,7 @@ describe('your corrections', () => {
     expect(vi.mocked(scoring.score).mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
-  it('suggests a collapse threshold from the corrections, and applies it only on the second click', async () => {
+  it('applies a fitted collapse threshold in one click', async () => {
     const many: Record<string, any> = {};
     for (let i = 0; i < 10; i++) many[`k${i}`] = { verdict: 'keep', at: i, sample: `k${i}`, classified: rec(noise(0.75)) };
     for (let i = 0; i < 10; i++) many[`c${i}`] = { verdict: 'collapse', at: i, sample: `c${i}`, classified: rec(noise(0.9)) };
@@ -620,19 +620,11 @@ describe('your corrections', () => {
     expect(btn.hidden).toBe(false);
     // The number is computed from the marks (this fixture fits 0.76), not a constant.
     expect(btn.textContent).toContain('76%');
-    btn.click();
-    await flush();
-    // First click only previews: no settings write, but the trade is shown.
-    expect(sent.some((m) => m.type === 'saveSettings')).toBe(false);
-    expect($('corrCalibration').hidden).toBe(false);
-    expect($('corrCalibration').textContent).toContain('wrongly hidden');
-    expect(btn.textContent).toContain('Apply collapse at');
-
+    // One click applies; there is no separate preview step to miss.
     btn.click();
     await flush();
     const save = sent.find((m) => m.type === 'saveSettings');
     expect(save.patch.collapseConfidence).toBeGreaterThan(0.75);
-    // The applied state is visible even though the table is empty for older-prompt marks.
     expect($('corrCalibration').textContent).toContain('In force');
   });
 
@@ -647,9 +639,6 @@ describe('your corrections', () => {
     expect($('corrEmpty').textContent).toContain('threshold fit');
     const btn = $('corrCalibrate') as HTMLButtonElement;
     expect(btn.hidden).toBe(false);
-    btn.click();
-    await flush();
-    expect($('corrCalibration').hidden).toBe(false);
     btn.click();
     await flush();
     expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBeGreaterThan(0.75);

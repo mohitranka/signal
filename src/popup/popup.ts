@@ -1,5 +1,5 @@
 import { PROMPT_VERSION } from '../classifier/prompt';
-import { MIN_PER_SIDE, correctionReport, feedbackToInputs, groupCorrections, partitionCorrections, suggestCalibration, type Calibration, type Excluded, type ExclusionReason } from '../corrections';
+import { MIN_PER_SIDE, correctionReport, feedbackToInputs, groupCorrections, partitionCorrections, suggestCalibration, type Excluded, type ExclusionReason } from '../corrections';
 import { thresholdsFor } from '../policy';
 import type { Prediction } from '../scoring';
 import { MAX_FEEDBACK_ENTRIES, isVerdict } from '../shared/feedback';
@@ -41,8 +41,6 @@ const PRESET_CONCURRENCY: Record<string, string> = { [TYPESAFE_ENDPOINT]: '4', [
 
 let settings: PublicSettings | null = null;
 let feedback: Record<string, FeedbackEntry> = {};
-/** A threshold proposed by the calibrate button, waiting for the user to confirm it. */
-let calibration: Calibration | null = null;
 
 function setStatus(text: string, err = false): void {
   const s = $('llmStatus');
@@ -372,31 +370,26 @@ function renderCorrections(): void {
   const keptAll = all.filter((p) => p.row.label !== 'collapse').length;
   const lowAll = all.length - keptAll;
   const current = thresholdsFor(settings.sensitivity, settings.collapseConfidence);
-  if (calibration && Math.abs(calibration.currentThreshold - current.quality) > 0.0001) calibration = null;
-  const suggestion = suggestCalibration(all, settings);
+  const fitOpts = { sensitivity: settings.sensitivity, collapseThreshold: settings.collapseConfidence };
+  const suggestion = suggestCalibration(all, fitOpts);
   if (suggestion) {
     calibBtn.hidden = false;
-    if (calibration) {
-      calibBtn.textContent = `Apply collapse at ≥${Math.round(calibration.threshold * 100)}%`;
-      calibText.hidden = false;
-      calibText.textContent =
-        `From ${all.length} corrections: wrongly hidden ${calibration.wronglyHidden.before} → ${calibration.wronglyHidden.after}, ` +
-        `caught ${calibration.caught.before} → ${calibration.caught.after}, missed ${calibration.missed.before} → ${calibration.missed.after}. ` +
-        `The fear threshold would move with it, to ≥${Math.round(calibration.fearThreshold * 100)}%.`;
-    } else {
-      calibBtn.textContent = `Suggest a threshold (fits ≥${Math.round(suggestion.threshold * 100)}% now)`;
-      // Show what is in force even before a fit: after applying, the table stays empty for older-prompt marks, so
-      // without this line the only sign of success would be the Advanced field.
-      calibText.hidden = false;
-      const q = Math.round(current.quality * 100);
-      const f = Math.round(current.fear * 100);
-      calibText.textContent =
-        settings.collapseConfidence != null
-          ? `In force from the Advanced field: quality ≥${q}%, fear ≥${f}%. Clear that field to return to the presets.`
-          : `In force: quality ≥${q}%, fear ≥${f}% (the presets).`;
-    }
+    const pct = Math.round(suggestion.threshold * 100);
+    // One click applies: a preview step was too easy to mistake for a no-op, and the change is reversible.
+    calibBtn.disabled = !suggestion.changed;
+    calibBtn.textContent = suggestion.changed ? `Apply ≥${pct}% from my ${all.length} corrections` : `Already fits: ≥${pct}%`;
+    const q = Math.round(current.quality * 100);
+    const f = Math.round(current.fear * 100);
+    const inForce =
+      settings.collapseConfidence != null
+        ? `In force from the Advanced field: quality ≥${q}%, fear ≥${f}%. Clear that field to undo.`
+        : `In force: quality ≥${q}%, fear ≥${f}% (the presets).`;
+    const effect = suggestion.changed
+      ? ` Applying would change wrongly hidden ${suggestion.wronglyHidden.before} → ${suggestion.wronglyHidden.after}, caught ${suggestion.caught.before} → ${suggestion.caught.after}, missed ${suggestion.missed.before} → ${suggestion.missed.after}; fear would move to ≥${Math.round(suggestion.fearThreshold * 100)}%.`
+      : '';
+    calibText.hidden = false;
+    calibText.textContent = inForce + effect;
   } else {
-    calibration = null;
     if (all.length) {
       // Say why it is unavailable rather than hiding the feature silently.
       calibText.hidden = false;
@@ -581,14 +574,12 @@ async function init(): Promise<void> {
 
   $('corrCalibrate').addEventListener('click', () => {
     if (!settings?.model) return;
-    if (!calibration) {
-      calibration = suggestCalibration(correctionsForModel(settings.model), settings);
-      renderCorrections();
-      return;
-    }
-    const applied = calibration;
-    calibration = null;
-    void patch({ collapseConfidence: applied.threshold });
+    const fit = suggestCalibration(correctionsForModel(settings.model), {
+      sensitivity: settings.sensitivity,
+      collapseThreshold: settings.collapseConfidence,
+    });
+    if (!fit?.changed) return;
+    void patch({ collapseConfidence: fit.threshold });
   });
 
   await Promise.all([refreshStats(), refreshFeedback()]);
