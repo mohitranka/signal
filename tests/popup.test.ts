@@ -647,10 +647,12 @@ describe('your corrections', () => {
     expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBeGreaterThan(0.75);
   });
 
-  it('offers no calibration while either side has too few marks', async () => {
+  it('offers the fit with few marks, saying the fit is provisional', async () => {
     setup();
     await load();
-    expect(($('corrCalibrate') as HTMLButtonElement).hidden).toBe(true);
+    const btn = $('corrCalibrate') as HTMLButtonElement;
+    expect(btn.hidden).toBe(false);
+    expect($('corrCalibration').textContent).toContain('Provisional fit');
   });
 });
 

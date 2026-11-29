@@ -146,9 +146,12 @@ describe('calibration suggestion', () => {
     classification: noise(confidence),
   });
 
-  it('never proposes anything while either side has too few marks', () => {
+  it('fits anyway with few marks, but flags the result as a small sample; null only with no marks', () => {
     const few = [...Array.from({ length: MIN_PER_SIDE - 1 }, (_, i) => pred(`k${i}`, 'keep', 0.7)), ...Array.from({ length: 10 }, (_, i) => pred(`c${i}`, 'collapse', 0.9))];
-    expect(suggestCalibration(few, { sensitivity: 'balanced' })).toBeNull();
+    const s = suggestCalibration(few, { sensitivity: 'balanced' })!;
+    expect(s).not.toBeNull();
+    expect(s.smallSample).toBe(true);
+    expect(suggestCalibration([], { sensitivity: 'balanced' })).toBeNull();
   });
 
   it('raises the threshold when it is hiding posts the user rescued, and reports the trade', () => {

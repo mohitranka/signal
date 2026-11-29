@@ -179,6 +179,8 @@ export interface Calibration {
   missed: { before: number; after: number };
   caught: { before: number; after: number };
   changed: boolean;
+  /** Either side has fewer than MIN_PER_SIDE marks: the fit is allowed but should be read as provisional. */
+  smallSample: boolean;
 }
 
 /**
@@ -186,16 +188,17 @@ export interface Calibration {
  *
  * This is a fit to the marks that exist, not to the feed: every entry is a post the user disagreed with, so the
  * counts are errors and the proposal is the threshold that makes the fewest of them recur. A wrongly hidden post
- * costs three times a miss, following the project rule. Returns null while either side has fewer than MIN_PER_SIDE
- * marks, because below that the result is noise.
+ * costs three times a miss, following the project rule. Any number of marks is accepted; below MIN_PER_SIDE on either
+ * side the result is flagged `smallSample` so the caller can say it is provisional. Returns null only with no marks.
  */
 export function suggestCalibration(
   included: Prediction[],
   current: { sensitivity: Sensitivity; collapseThreshold?: number | null },
 ): Calibration | null {
+  if (included.length === 0) return null;
   const kept = included.filter((p) => p.row.label !== 'collapse').length;
-  const low = included.filter((p) => p.row.label === 'collapse').length;
-  if (kept < MIN_PER_SIDE || low < MIN_PER_SIDE) return null;
+  const low = included.length - kept;
+  const smallSample = kept < MIN_PER_SIDE || low < MIN_PER_SIDE;
 
   const currentThreshold = thresholdsFor(current.sensitivity, current.collapseThreshold).quality;
   const score = (threshold: number) => {
@@ -231,5 +234,6 @@ export function suggestCalibration(
     missed: { before: before.missed, after: after.missed },
     caught: { before: before.caught, after: after.caught },
     changed: Math.abs(best - currentThreshold) >= 0.005,
+    smallSample,
   };
 }

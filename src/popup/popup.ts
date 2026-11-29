@@ -400,14 +400,14 @@ function renderCorrections(): void {
           ? ' No corrections newer than the last fit.'
           : ` ${newer} correction${newer === 1 ? '' : 's'} newer than the last fit.`;
     }
+    const caution = suggestion.smallSample
+      ? `Provisional fit from ${keptAll} marked interested and ${lowAll} marked not interested. `
+      : '';
     calibText.hidden = false;
-    calibText.textContent = inForce + effect + pending;
-  } else {
-    if (all.length) {
-      // Say why it is unavailable rather than hiding the feature silently.
-      calibText.hidden = false;
-      calibText.textContent = `The threshold fit needs ${MIN_PER_SIDE} marked interested and ${MIN_PER_SIDE} marked not interested for ${model}; you have ${keptAll} and ${lowAll}. Corrections from earlier prompts count too.`;
-    }
+    calibText.textContent = caution + inForce + effect + pending;
+  } else if (all.length) {
+    calibText.hidden = false;
+    calibText.textContent = `The threshold fit needs at least one correction for ${model}.`;
   }
 
   if (!included.length) {
