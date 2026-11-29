@@ -524,7 +524,7 @@ describe('your corrections', () => {
     setup();
     await load();
     const notes = all('#corrNotes li').map((l) => l.textContent);
-    const tooFew = notes.find((n) => n.includes('Too few to judge yet'))!;
+    const tooFew = notes.find((n) => n.includes('Table counts need'))!;
     expect(tooFew).toBeDefined();
     expect(tooFew).toContain('3 marked interested, 3 marked not interested');
     expect(all('#corrRows td').every((td) => td.classList.contains('weak'))).toBe(true);
@@ -537,7 +537,7 @@ describe('your corrections', () => {
     setup({ listFeedback: () => many });
     await load();
     const notes = all('#corrNotes li').map((l) => l.textContent);
-    expect(notes.some((n) => n.includes('Too few to judge'))).toBe(false);
+    expect(notes.some((n) => n.includes('Table counts need'))).toBe(false);
     expect(notes.some((n) => n.includes('wrongly hidden'))).toBe(true);
     expect(corrCells()).toEqual([['Relaxed', '1', '1'], ['Balanced', '1', '1'], ['Strict', '1', '1']]);
     const [hidden, missed] = Array.from(all('#corrRows tr')[0]!.querySelectorAll('td'));
@@ -554,7 +554,7 @@ describe('your corrections', () => {
     const notes = all('#corrNotes li').map((l) => l.textContent);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain('“missed”');
-    expect(notes[0]).toContain('0 of 10');
+    expect(notes[0]).toContain('you have 0');
     expect(corrCells()[0]).toEqual(['Relaxed', '0', '—']);
   });
 

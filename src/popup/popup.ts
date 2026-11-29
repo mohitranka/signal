@@ -400,8 +400,15 @@ function renderCorrections(): void {
           ? ' No corrections newer than the last fit.'
           : ` ${newer} correction${newer === 1 ? '' : 's'} newer than the last fit.`;
     }
+    // A one-sided sample can only push the fit in one direction; say which.
+    const oneSided =
+      keptAll === 0
+        ? 'No interested marks: this fit can only lower the threshold. '
+        : lowAll === 0
+          ? 'No not-interested marks: this fit can only raise the threshold. '
+          : '';
     const caution = suggestion.smallSample
-      ? `Provisional fit from ${keptAll} marked interested and ${lowAll} marked not interested. `
+      ? `${oneSided}Provisional fit from ${keptAll} marked interested and ${lowAll} marked not interested. `
       : '';
     calibText.hidden = false;
     calibText.textContent = caution + inForce + effect + pending;
@@ -472,11 +479,11 @@ function renderCorrections(): void {
     note(`The prompts changed in ${PROMPT_VERSION}. Earlier corrections are kept but not scored here; export them and re-classify to score them.`);
   }
   if (!r.hiddenMeaningful && !r.missedMeaningful) {
-    note(`Too few to judge yet: ${MIN_PER_SIDE}+ of each needed (you have ${r.keptTotal} marked interested, ${r.lowQualityTotal} marked not interested).`);
+    note(`Table counts need ${MIN_PER_SIDE}+ of each side to be meaningful (you have ${r.keptTotal} marked interested, ${r.lowQualityTotal} marked not interested). This does not block the threshold fit above.`);
   } else if (!r.hiddenMeaningful) {
-    note(`Too few to judge “wrongly hidden” yet: ${r.keptTotal} of ${MIN_PER_SIDE} “interested” needed.`);
+    note(`Table counts need ${MIN_PER_SIDE} “interested” to judge “wrongly hidden” (you have ${r.keptTotal}). This does not block the threshold fit.`);
   } else if (!r.missedMeaningful) {
-    note(`Too few to judge “missed” yet: ${r.lowQualityTotal} of ${MIN_PER_SIDE} “not interested” needed.`);
+    note(`Table counts need ${MIN_PER_SIDE} “not interested” to judge “missed” (you have ${r.lowQualityTotal}). This does not block the threshold fit.`);
   }
 }
 
