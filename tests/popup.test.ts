@@ -527,7 +527,7 @@ describe('your corrections', () => {
     await load();
     const notes = all('#corrNotes li').map((l) => l.textContent);
     expect(notes.some((n) => n.includes('Table counts need'))).toBe(false);
-    expect(notes.some((n) => n.includes('wrongly hidden'))).toBe(true);
+    expect(notes.some((n) => n.startsWith('Wrongly hidden:'))).toBe(true);
     expect(corrCells()).toEqual([['≥50%', '1', '1']]);
     const [hidden, missed] = Array.from(all('#corrRows tr')[0]!.querySelectorAll('td'));
     expect(hidden!.classList.contains('bad')).toBe(true);

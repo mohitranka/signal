@@ -455,12 +455,12 @@ function renderCorrections(): void {
   const hiddenTotal = bc.fear + bc.hype + bc.noise + bc.unknown;
   if (hiddenTotal > 0) {
     const parts = [
-      bc.fear ? `${bc.fear} fear` : '',
-      bc.hype ? `${bc.hype} hype` : '',
-      bc.noise ? `${bc.noise} quality` : '',
-      bc.unknown ? `${bc.unknown} unattributed` : '',
+      bc.fear ? `${bc.fear} fear rule` : '',
+      bc.hype ? `${bc.hype} hype rule` : '',
+      bc.noise ? `${bc.noise} quality rule` : '',
+      bc.unknown ? `${bc.unknown} unattributed (older correction)` : '',
     ].filter(Boolean);
-    note(`Of ${hiddenTotal} wrongly hidden: ${parts.join(', ')}.`);
+    note(`Wrongly hidden: ${hiddenTotal} — ${parts.join(', ')}.`);
   }
   if (!r.hiddenMeaningful && !r.missedMeaningful) {
     note(`Table counts need ${MIN_PER_SIDE}+ of each side to be meaningful (you have ${r.keptTotal} marked interested, ${r.lowQualityTotal} marked not interested). This does not block the threshold fit above.`);
