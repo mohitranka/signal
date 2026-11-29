@@ -24,6 +24,11 @@ function decls(selector: string): Record<string, string> {
 }
 
 describe('popup width (finding F)', () => {
+  it('fields do not suppress the keyboard outline (also visible in forced colors)', () => {
+    for (const selector of ['input:focus', 'select:focus']) expect(decls(selector).outline).toBeUndefined();
+    expect(decls(':focus-visible').outline).toBe('2px solid var(--focus)');
+  });
+
   it('the body keeps 360 px but never exceeds the popup, so a classic scrollbar cannot force a horizontal one', () => {
     expect(decls('body')).toMatchObject({ width: '360px', 'max-width': '100%' });
   });

@@ -3,7 +3,7 @@ import { linkedinAdapter } from '../src/adapter/linkedin';
 import { FeedController } from '../src/content/controller';
 import { Presenter, shadowRootOf } from '../src/content/presenter';
 import type { BackgroundMessage, Classification, ClassifyResult, PublicSettings, Verdict } from '../src/shared/types';
-import { classicPost, feed, promotedExtra } from './fixtures/feed';
+import { careerAnnouncementExtra, classicPost, feed, promotedExtra } from './fixtures/feed';
 import { fingerprint, prepareInput } from '../src/shared/post';
 import { gem, noise, cls } from './helpers';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
@@ -478,5 +478,37 @@ describe('promoted posts', () => {
     expect(h.classifyCalls()).toHaveLength(0);
     clickInBar('Show post');
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
+  });
+});
+
+describe('native career announcements', () => {
+  it.each(['active', 'review'] as const)('collapses without a model call in %s mode, with reversible controls', async (mode) => {
+    document.body.innerHTML = feed(classicPost('career', POSTS.plain, careerAnnouncementExtra));
+    const h = harness({ mode });
+    await h.controller.start();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(barText()).toContain('Career announcement');
+    expect(h.classifyCalls()).toHaveLength(0);
+    clickInBar('Show post');
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
+    expect(barText()).not.toContain('Interested');
+    clickInBar('Hide again');
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(h.classifyCalls()).toHaveLength(0);
+  });
+
+  it('does not carry announcement state into a recycled post node', async () => {
+    document.body.innerHTML = feed(classicPost('career', POSTS.plain, careerAnnouncementExtra));
+    const h = harness();
+    await h.controller.start();
+    await settled();
+    const post = posts()[0]!;
+    post.setAttribute('data-urn', 'urn:li:activity:ordinary');
+    post.querySelector('img')!.closest('figure')!.parentElement!.parentElement!.remove();
+    await settled();
+    expect(h.classifyCalls()).toHaveLength(1);
+    expect(post.hasAttribute('data-signal-hidden')).toBe(false);
+    expect(barText()).not.toContain('Career announcement');
   });
 });

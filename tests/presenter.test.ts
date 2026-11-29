@@ -24,6 +24,54 @@ beforeEach(() => {
   presenter = new Presenter(document, { isTrusted: () => true });
 });
 
+describe('keyboard continuity', () => {
+  const focusAction = (action: string) => root()!.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.focus();
+  const focusedAction = () => (root()!.activeElement as HTMLElement | null)?.dataset.action;
+
+  it('keeps focus through reveal/hide, including host relocation, and reuses its live region', () => {
+    presenter.apply(post, view({ outcome: 'collapse', review: false }), actions());
+    const status = root()!.querySelector('[role=status]')!;
+    expect(status.textContent).toBe('');
+    focusAction('show');
+    presenter.apply(post, view({ outcome: 'collapse', review: false, revealed: true }), actions());
+    expect(focusedAction()).toBe('hide');
+    expect(root()!.querySelector('[role=status]')).toBe(status);
+    expect(status.textContent).toBe('Post revealed.');
+    presenter.apply(post, view({ outcome: 'collapse', review: false }), actions());
+    expect(focusedAction()).toBe('show');
+    expect(status.textContent).toBe('Collapsed');
+  });
+
+  it('moves from a correction to Undo, then back to the available model action', () => {
+    presenter.apply(post, view({}), actions());
+    focusAction('lowQuality');
+    presenter.apply(post, view({ source: 'user', outcome: 'collapse', review: false }), actions());
+    expect(focusedAction()).toBe('undo');
+    expect(root()!.querySelector('[role=status]')!.textContent).toBe('Marked not interested.');
+    focusAction('undo');
+    presenter.apply(post, view({}), actions());
+    expect(focusedAction()).toBe('lowQuality');
+  });
+
+  it('returns focus to the post if its bar disappears, preserving its tabindex', () => {
+    post.setAttribute('tabindex', '0');
+    presenter.apply(post, view({ source: 'user' }), actions());
+    focusAction('undo');
+    presenter.apply(post, null, actions());
+    expect(document.activeElement).toBe(post);
+    expect(post.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('does not steal focus or announce background classification updates', () => {
+    presenter.apply(post, view({}), actions());
+    post.tabIndex = 0;
+    post.focus();
+    presenter.apply(post, view({ outcome: 'collapse' }), actions());
+    expect(document.activeElement).toBe(post);
+    expect(root()!.querySelector('[role=status]')!.textContent).toBe('');
+  });
+});
+
 describe('where the bar lives: with its post, not between two posts', () => {
   it('puts a visible post’s bar inside that post, and a collapsed post’s bar outside it', () => {
     presenter.apply(post, view({}), actions());

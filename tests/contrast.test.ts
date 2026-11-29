@@ -147,16 +147,24 @@ const BAR_PAIRS: [string, string[], string[]?][] = [
 
 describe('in-feed bar text contrast (finding G)', () => {
   for (const scheme of SCHEMES) {
-    for (const page of FEED[scheme]) {
+    for (const page of [...FEED.light, ...FEED.dark]) {
       it(`every text pair is at least 4.5:1 (${scheme}, on ${page})`, () => {
         const bad = BAR_PAIRS.flatMap(([where, el, inherit]) => {
-          const r = textContrast(BAR, '.bar', scheme, el, page, inherit ?? ['.bar']);
+          const r = textContrast(BAR, '.bar', scheme, ['.bar', ...el], page, inherit ?? ['.bar']);
           return r < AA ? [`${where}: ${r.toFixed(2)}:1`] : [];
         });
         expect(bad).toEqual([]);
       });
     }
   }
+
+  it('every bar paints its own opaque surface, independent of the host page theme', () => {
+    const rules = parseCss(BAR);
+    for (const scheme of SCHEMES) {
+      const background = cascade(rules, ['.bar'], scheme)['background']!;
+      expect(parseColor(resolve(background, tokens(rules, '.bar', scheme))).a).toBe(1);
+    }
+  });
 
   it('quiet controls are quiet through size and weight, not opacity', () => {
     const rules = parseCss(BAR);

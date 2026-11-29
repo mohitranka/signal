@@ -1,4 +1,4 @@
-/** Hand-written approximations of LinkedIn markup, NOT captured from a live session. Update when real DOM is captured. */
+/** Feed wrappers approximate LinkedIn markup. Individually captured components are marked below. */
 
 export const classicPost = (urn: string, text: string, extra = '') => `
 <div class="feed-shared-update-v2" data-urn="urn:li:activity:${urn}" role="article">
@@ -22,5 +22,13 @@ export const sduiPost = (key: string, text: string, extra = '') => `
 export const repostExtra = `<div class="update-components-mini-update-v2"><div class="update-components-text">The original post being reshared says something quite different.</div></div>`;
 export const linkExtra = `<a class="update-components-article__meta-link"><span class="update-components-article__title">Why Postgres is enough</span><span class="update-components-article__description">A long read</span></a>`;
 export const promotedExtra = `<span class="update-components-actor__sub-description"><span>Promoted</span></span>`;
+
+/** Minimal structure captured in signed-in Brave, 2026-11-29, activity 7532661585748840448; hashed classes omitted. */
+export const careerAnnouncementExtra = `<div>
+  <a href="https://www.linkedin.com/feed/update/urn:li:activity:7532661585748840448/"><figure>
+    <img alt="View celebration image" src="https://media.licdn.com/media/AAYABAQSAAgAAQAAAAAAAQTtkgRNEU9TSPKdtuYUdRX6eA.gif">
+  </figure></a>
+  <p>Starting a new position</p>
+</div>`;
 
 export const feed = (...posts: string[]) => `<main><div role="list">${posts.join('\n')}</div></main>`;

@@ -8,7 +8,7 @@ import type { PostInput } from '../shared/types';
  * Two layouts are handled: the classic Ember feed (data-urn + .feed-shared-update-v2) and the
  * server-driven-UI feed (role="list" > role="listitem" with data-testid="expandable-text-box").
  * Selectors were taken from public reference implementations and are NOT verified against a live
- * session; see docs/architecture-decision.md.
+ * session; see docs/architecture-decision.md. The new-position celebration card was verified in signed-in Brave.
  */
 
 const SEL = {
@@ -37,6 +37,8 @@ export interface FeedAdapter {
   extract(el: HTMLElement): ExtractedPost | null;
   /** Is this an advert? Hidden without a model call, and never sent to the model. */
   isPromoted(el: HTMLElement): boolean;
+  /** LinkedIn's native new-position celebration card, not a match on the author's prose. */
+  isCareerAnnouncement(el: HTMLElement): boolean;
   /**
    * Could this page change have altered a post's extracted text (its body, reshared text or link preview)?
    * Cheap, and called for every change on the page, so that timestamps, reaction counts and comments are ignored.
@@ -94,6 +96,19 @@ function isPromoted(el: HTMLElement): boolean {
   return false;
 }
 
+function isCareerAnnouncement(el: HTMLElement): boolean {
+  // shortcut: verified English SDUI card only; add other layouts/locales after observing their markup.
+  return Array.from(el.querySelectorAll<HTMLImageElement>('img[alt="View celebration image"]')).some((image) => {
+    if (image.closest(COMMENTS) || image.closest(SEL.nestedPost) !== el) return false;
+    if (!image.getAttribute('src')?.startsWith('https://media.licdn.com/media/')) return false;
+    const link = image.closest('figure')?.parentElement;
+    if (link?.tagName !== 'A') return false;
+    return Array.from(link.parentElement?.children ?? []).some(
+      (caption) => caption !== link && caption.matches('p, a') && caption.textContent?.trim() === 'Starting a new position',
+    );
+  });
+}
+
 /** Text bodies belonging to this post: not nested in another body, and not part of its comments. */
 function ownTextBoxes(post: HTMLElement): HTMLElement[] {
   const all = Array.from(post.querySelectorAll<HTMLElement>(SEL.textBox));
@@ -134,9 +149,10 @@ export const linkedinAdapter: FeedAdapter = {
   },
 
   isPromoted,
+  isCareerAnnouncement,
 
   extract(el) {
-    if (isPromoted(el)) return null;
+    if (isPromoted(el) || isCareerAnnouncement(el)) return null;
     const boxes = ownTextBoxes(el).map((b) => tidy(textOf(b))).filter(Boolean);
     const [main, ...rest] = boxes;
     if (!main || main.length < MIN_TEXT_LENGTH) return null;

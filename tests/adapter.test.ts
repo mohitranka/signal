@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isFeedRoute, linkedinAdapter } from '../src/adapter/linkedin';
-import { classicPost, feed, linkExtra, promotedExtra, repostExtra, sduiPost } from './fixtures/feed';
+import { careerAnnouncementExtra, classicPost, feed, linkExtra, promotedExtra, repostExtra, sduiPost } from './fixtures/feed';
 
 const mount = (html: string) => {
   document.body.innerHTML = html;
@@ -49,6 +49,28 @@ describe('linkedin adapter', () => {
   it('skips promoted posts and posts with too little text', () => {
     const posts = mount(feed(classicPost('5', 'A sponsored post with a perfectly long body of text.', promotedExtra), classicPost('6', 'Congrats!')));
     expect(posts.map((p) => linkedinAdapter.extract(p))).toEqual([null, null]);
+  });
+
+  it('recognises the native career card, including the linked caption seen in search', () => {
+    for (const extra of [careerAnnouncementExtra, careerAnnouncementExtra.replace('<p>Starting a new position</p>', '<a href="/feed/update/x/"><p>Starting a new position</p></a>')]) {
+      const [post] = mount(feed(sduiPost('career', 'I am happy to share news about my new role.', extra)));
+      expect(linkedinAdapter.isCareerAnnouncement(post!)).toBe(true);
+      expect(linkedinAdapter.extract(post!)).toBeNull();
+    }
+  });
+
+  it.each([
+    '',
+    careerAnnouncementExtra.replace('View celebration image', 'View image'),
+    careerAnnouncementExtra.replace('https://media.licdn.com/media/', 'https://example.com/'),
+    careerAnnouncementExtra.replace('Starting a new position', 'Celebrating something else'),
+    `<div class="comments-comments-list">${careerAnnouncementExtra}</div>`,
+    `<div role="list"><div role="listitem">${careerAnnouncementExtra}</div></div>`,
+    `<div role="article">${careerAnnouncementExtra}</div>`,
+  ])('does not infer a career announcement from prose, unrelated art, comments or nested posts (%#)', (extra) => {
+    const [post] = mount(feed(sduiPost('ordinary', 'Starting a new position: what I learned about technical leadership.', extra)));
+    expect(linkedinAdapter.isCareerAnnouncement(post!)).toBe(false);
+    expect(linkedinAdapter.extract(post!)).not.toBeNull();
   });
 
   it('does not treat non-post list items (no text body) as posts', () => {

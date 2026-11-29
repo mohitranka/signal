@@ -4,7 +4,7 @@ import type { CollapseCause, Decision, Signals } from '../shared/types';
 export interface View {
   outcome: Decision;
   /** 'promoted' is the adapter's own recognition of an advert: no model call, no user mark. */
-  source: 'model' | 'user' | 'promoted';
+  source: 'model' | 'user' | 'promoted' | 'announcement';
   reason: string;
   /** What the model actually said, shown in review mode. */
   modelDecision?: Decision;
@@ -50,9 +50,10 @@ const CSS = `
   --fg: #5e6670; --strong: #1c1f23; --surface: #ffffff; --border: #e0e3e7; --hover: #f1f3f5;
   --accent: #2f7d6d; --danger: #c2413a; --neutral: #a4abb3; --focus: #0a66c2;
   font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--fg);
-  display: flex; align-items: center; gap: 10px; padding: 6px 4px; margin: 0 0 2px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 4px; margin: 0 0 2px;
+  background: var(--surface);
 }
-.label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--strong); white-space: nowrap; }
+.label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--strong); min-width: 0; overflow-wrap: anywhere; }
 .label::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--neutral)); flex: none; }
 .reason { flex: 1 1 auto; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 button {
@@ -79,8 +80,9 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bar .note .link:hover { text-decoration-color: currentColor; }
 .bar .note .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 2px; }
 .bar .note .busy { font-weight: 600; }
-.bar.quiet.has-note { flex-wrap: nowrap; }
+.bar.quiet.has-note { flex-wrap: wrap; }
 .bar.quiet .note { flex: 1 1 auto; order: 0; padding-left: 12px; font-size: 11px; }
+.status { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (prefers-color-scheme: dark) {
   .bar { --fg: #a9b0b8; --strong: #e7e9ec; --surface: #1e2226; --border: #363b41; --hover: #2a2f34; --accent: #5cbfa8; --danger: #ff8a80; --neutral: #6f7680; --focus: #70b5f9; }
 }
@@ -154,6 +156,8 @@ export class Presenter {
 
   /** Render a view, or remove every trace of Signal when view is null. */
   apply(post: HTMLElement, view: View | null, actions: Actions): void {
+    // Capture before moving the shadow host: reparenting it also clears browser focus.
+    const focused = this.hosts.get(post)?.root.activeElement as HTMLElement | null | undefined;
     if (!view) return this.clear(post);
 
     const collapsed = isCollapsedView(view);
@@ -177,7 +181,19 @@ export class Presenter {
     // than as a caption on the one above. A collapsed post is hidden by CSS, so its bar has to stay outside.
     const { root } = this.ensureHost(post, !collapsed);
     root.querySelector('.bar')?.remove();
-    root.appendChild(this.buildBar(view, collapsed, actions));
+    const bar = this.buildBar(view, collapsed, actions);
+    root.appendChild(bar);
+    if (focused) {
+      const action = focused.dataset.action;
+      const successor = action === 'show' ? 'hide' : action === 'hide' ? 'show'
+        : action === 'keep' || action === 'lowQuality' ? 'undo' : action;
+      const buttons = Array.from(bar.querySelectorAll<HTMLButtonElement>('button'));
+      (buttons.find((b) => b.dataset.action === successor) ?? buttons[0])?.focus();
+      root.querySelector('[role=status]')!.textContent = view.repeat?.judging
+        ? 'Judging post separately.'
+        : view.source === 'user' ? (view.outcome === 'collapse' ? 'Marked not interested.' : 'Marked interested.')
+        : view.revealed ? 'Post revealed.' : bar.querySelector('.label, .why')?.textContent ?? 'Post updated.';
+    }
   }
 
   clear(post: HTMLElement): void {
@@ -198,8 +214,17 @@ export class Presenter {
   }
 
   private removeHost(post: HTMLElement): void {
-    this.hosts.get(post)?.host.remove();
+    const entry = this.hosts.get(post);
+    const hadFocus = !!entry?.root.activeElement;
+    entry?.host.remove();
     this.hosts.delete(post);
+    if (hadFocus) {
+      const tabindex = post.getAttribute('tabindex');
+      post.setAttribute('tabindex', '-1');
+      post.focus();
+      if (tabindex === null) post.removeAttribute('tabindex');
+      else post.setAttribute('tabindex', tabindex);
+    }
   }
 
   private ensureHost(post: HTMLElement, inside: boolean): { host: HTMLElement; root: ShadowRoot } {
@@ -215,6 +240,11 @@ export class Presenter {
     const root = host.attachShadow({ mode: 'closed' });
     roots.set(host, root);
     this.attachStyles(root);
+    const status = this.doc.createElement('span');
+    status.className = 'status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-atomic', 'true');
+    root.appendChild(status);
     if (inside) post.prepend(host);
     else post.insertAdjacentElement('beforebegin', host);
     const entry = { host, root };
@@ -244,14 +274,15 @@ export class Presenter {
       if (text !== undefined) n.textContent = text; // textContent only: reasons are model output derived from untrusted posts
       return n;
     };
-    const btn = (label: string, fn: () => void) => {
+    const btn = (label: string, action: keyof Actions) => {
       const b = el('button', undefined, label);
       b.setAttribute('type', 'button');
+      b.dataset.action = action;
       b.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (!this.isTrusted(e)) return; // synthetic click from a page script
-        fn();
+        a[action]();
       });
       return b;
     };
@@ -276,7 +307,7 @@ export class Presenter {
       if (repeat.judging) {
         n.appendChild(el('span', 'busy', 'Judging…'));
       } else {
-        const b = btn('Judge separately', a.judgeSeparately);
+        const b = btn('Judge separately', 'judgeSeparately');
         b.className = 'link';
         b.setAttribute('aria-label', `Judge separately. Verdict copied from a post that is ${pct} similar.`);
         n.appendChild(b);
@@ -288,38 +319,41 @@ export class Presenter {
     if (collapsed) {
       bar.classList.add('collapsed');
       const promoted = view.source === 'promoted';
+      const announcement = view.source === 'announcement';
       const reasonText = promoted
         ? 'Promoted by an advertiser.'
+        : announcement
+          ? view.reason
         : view.source === 'user'
           ? 'You marked this not interesting.'
           : view.reason || 'Low-quality post.';
       // The quality rule is the baseline and reads as before; the new axes name themselves so a reasoned post
       // hidden by fear is never mistaken for ordinary noise.
       const named = view.cause === 'fear' || view.cause === 'hype';
-      bar.appendChild(el('span', 'label', `${promoted ? 'Promoted' : 'Collapsed'}${named ? ` · ${causeWord(view.cause!)}` : ''}`));
+      bar.appendChild(el('span', 'label', `${promoted ? 'Promoted' : announcement ? 'Career announcement' : 'Collapsed'}${named ? ` · ${causeWord(view.cause!)}` : ''}`));
       reason(reasonText);
       bar.title = reasonText;
-      bar.appendChild(btn('Show post', a.show));
+      bar.appendChild(btn('Show post', 'show'));
       // One button, always the opposite of the verdict: you can only disagree with Signal.
-      if (view.source === 'model') bar.appendChild(btn('Interested', a.keep));
-      else if (view.source === 'user') bar.appendChild(btn('Undo', a.undo));
+      if (view.source === 'model') bar.appendChild(btn('Interested', 'keep'));
+      else if (view.source === 'user') bar.appendChild(btn('Undo', 'undo'));
       note();
       return bar;
     }
 
     if (view.source === 'user') {
       bar.appendChild(el('span', 'label', view.outcome === 'collapse' ? 'Marked not interested' : 'Marked interested'));
-      if (view.outcome === 'collapse') bar.appendChild(btn('Hide again', a.hide));
-      bar.appendChild(btn('Undo', a.undo));
+      if (view.outcome === 'collapse') bar.appendChild(btn('Hide again', 'hide'));
+      bar.appendChild(btn('Undo', 'undo'));
       return bar;
     }
 
     if (view.revealed) {
       const expanded = view.visibleBecause === 'expanded';
-      bar.appendChild(el('span', 'label', expanded ? 'Signal would collapse this' : 'Collapsed by Signal'));
+      bar.appendChild(el('span', 'label', view.source === 'announcement' ? 'Career announcement' : expanded ? 'Signal would collapse this' : 'Collapsed by Signal'));
       reason(view.reason);
-      bar.appendChild(btn(expanded ? 'Hide' : 'Hide again', a.hide));
-      bar.appendChild(btn('Interested', a.keep));
+      bar.appendChild(btn(expanded ? 'Hide' : 'Hide again', 'hide'));
+      if (view.source !== 'announcement') bar.appendChild(btn('Interested', 'keep'));
       note();
       return bar;
     }
@@ -340,7 +374,7 @@ export class Presenter {
       const why = el('span', 'why', view.modelDecision && view.modelDecision !== 'keep' ? `kept · model said ${view.modelDecision}${pct}${veto}` : `kept${pct}`);
       why.title = summary;
       bar.appendChild(why);
-      const not = btn('Not interested', a.lowQuality);
+      const not = btn('Not interested', 'lowQuality');
       not.title = summary; // attribute text, never parsed as HTML
       not.setAttribute('aria-label', `Mark not interested. ${summary}`);
       bar.appendChild(not);
@@ -359,8 +393,8 @@ export class Presenter {
     bar.appendChild(el('span', 'label', `Signal: ${verdict}${decided}`));
     reason(view.reason);
     // The opposite of the verdict again: confirm a highlight is noise, or rescue a collapse.
-    if (view.outcome === 'highlight') bar.appendChild(btn('Not interested', a.lowQuality));
-    else bar.appendChild(btn('Interested', a.keep));
+    if (view.outcome === 'highlight') bar.appendChild(btn('Not interested', 'lowQuality'));
+    else bar.appendChild(btn('Interested', 'keep'));
     note();
     return bar;
   }

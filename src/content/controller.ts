@@ -55,6 +55,7 @@ interface PostState {
   judging?: string;
   /** The adapter recognised an advert: collapsed in Active mode without a model call. */
   promoted?: boolean;
+  careerAnnouncement?: boolean;
   visible: boolean;
 }
 
@@ -321,6 +322,8 @@ export class FeedController {
     delete st.input;
     delete st.record;
     delete st.judging;
+    delete st.promoted;
+    delete st.careerAnnouncement;
     st.revealed = false;
     delete st.keepVisible;
   }
@@ -348,9 +351,15 @@ export class FeedController {
     if (!st || st.status !== 'new' || !this.running) return;
     const extracted = this.d.adapter.extract(el);
     if (!extracted) {
-      // An advert: hidden in Active mode without a model call (and never sent). Review mode leaves it alone.
+      // Native cards bypass the model in both modes; Show post keeps them reversible.
       if (this.d.adapter.isPromoted(el)) {
         st.promoted = true;
+        st.status = 'done';
+        this.render(el);
+        return;
+      }
+      if (this.d.adapter.isCareerAnnouncement(el)) {
+        st.careerAnnouncement = true;
         st.status = 'done';
         this.render(el);
         return;
@@ -490,6 +499,9 @@ export class FeedController {
     // model sees it. The bar's "Show post" keeps it reversible.
     if (st.promoted) {
       return { outcome: 'collapse', source: 'promoted', reason: 'Promoted by an advertiser.', review, revealed: st.revealed };
+    }
+    if (st.careerAnnouncement) {
+      return { outcome: 'collapse', source: 'announcement', reason: 'LinkedIn new-position announcement.', review, revealed: st.revealed };
     }
     const verdict = st.markFp ? this.feedback.get(st.markFp) : undefined;
     if (verdict) {
