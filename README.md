@@ -184,19 +184,18 @@ Reports collapse precision and recall, **false-positive rate on substantive post
 Datasets: `eval/dev.jsonl` (64) for tuning and `eval/test.jsonl` (60) held out; 124 synthetic posts across AI hype, doomposting, reasoned AI criticism, engineering, incidents, research, management, economics, politics, philosophy, science, careers, motivation, bait, announcements, promotions, personal reflections, short insights, long-but-empty posts, and 20 adversarial rows (e.g. dense jargon with no insight; plain-spoken excellent argument; careful pessimism; benchmarked product launch; polished useful post; sloppy valuable post). Four dev rows are **sensational but substantive** on purpose (an all-caps incident postmortem, an alarm-framed scam warning, a loud benchmark launch, a hot-take Kubernetes cost teardown): the hype rule must not hide them, which is the failure a real correction exposed. Every row also carries a descriptive `fear` label (is this a fear appeal about the reader's livelihood, industry or economy?). It is not an outcome: `dev-056` and `dev-040` are fear appeals, `test-057` is not because it is pessimism about a capability.
 **All rows are synthetic and were labeled by the same agent that wrote the extension; they are not independent human ground truth.** Treat results as a regression/sanity suite, not a measure of how Signal behaves on your real feed. To add real examples, put rows in JSONL: `{"id","source":"manual","label":"collapse|keep|highlight","text", "also_ok":[…]?}` or use the popup's feedback export.
 
-**Results (Jev 1.14 on OpenCode Go, 2026-11-28).** Both splits, default 60% threshold, no tuning after the test run:
+**Results (jev-latest, prompt v4, 2026-11-29).** Both splits, default 60% threshold:
 
 | split | collapse precision | collapse recall | false-positive rate (substantive) | highlight precision / recall |
 |---|---|---|---|---|
-| dev (60, before the four counterexample rows) | 96.0% (24/25) | 100% | 2.8% (1) | 100% / 61.1% |
-| test (60) | 92.0% (23/25) | 95.8% | 5.6% (2) | 100% / 50.0% |
+| dev (64) | 92.0% (23/25) | 95.8% (23/24) | 2.6% (1) | 85.7% strict / 100% lenient / 63.2% |
+| test (60) | 92.0% (23/25) | 95.8% (23/24) | 5.6% (2) | 100% / 50.0% |
 
-At a 50% threshold, one substantive post is wrongly hidden (2.8%) and collapse recall reaches 100%. Latency p50 ≈ 370 ms, p95 ≈ 500 ms,
-787 input / 118 output tokens per post, ≈$0.033 per 1,000 posts at list prices. These figures were measured under prompt
-v3, before the fear question. Prompt v4 adds the fear axis; the evaluator now also prints fear precision, fear coverage,
-the quality false-positive rate on posts that are not fear appeals, and per-rule collapse counts, but those figures are
-not in this table until the run is repeated against a live model. Treat the quality numbers here as the v3 baseline. The keyword baseline is kept for comparison
-(`--mode baseline`); it never wrongly hides but misses 58–71% of the noise and cannot highlight.
+Fear on the same run: dev precision 100%, coverage 83.3% (6 labelled); test precision 80%, coverage 100% (5 labelled). Collapses split by rule: dev 5 fear / 14 hype / 6 quality, test 5 / 15 / 5. Latency p50 288 ms (dev) and 262 ms (test), p95 355 / 309 ms; 859 input / 131 output tokens per post.
+
+**The 60% default is aggressive on this set.** Cost (3 × wrongly hidden + missed) is 4 on dev and 7 on test at 60%; it drops to 1 at 65–80% on dev and 75–85% on test, with recall unchanged. The two/three wrongly hidden posts are thin-but-fine posts at 0.60–0.72 confidence, and the four sensational-but-substantive rows all survive (the hype gate did not touch them). One kept fear appeal (`dev-040`, a reasoned worry about the entry-level job market, fear 0.83) is collapsed by the fear rule: fear precision counts that as correct, so the fear axis still has no equivalent counterexample and the threshold curve cannot show it.
+
+The keyword baseline is kept for comparison (`--mode baseline`); it never wrongly hides but misses 58–71% of the noise and cannot highlight.
 
 **All rows are synthetic and were labeled by the same agent that wrote the extension; they are not independent human
 ground truth.** Treat these as a regression/sanity suite, not a measure of how Signal behaves on your real feed. To add real
