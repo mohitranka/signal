@@ -14,7 +14,7 @@ Design rule: **a wrongly hidden good post costs more than a missed bad one.** An
 |---|---|
 | Extension builds and loads as MV3 | Builds (`dist/`). **Not yet loaded into a real Chrome by me**: no browser was available to the build environment. |
 | LinkedIn selectors | Written from public reference implementations and hand-made fixtures. **Not verified against a live feed.** Expect to touch `src/adapter/linkedin.ts` on first use. |
-| Automated tests | 615 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
+| Automated tests | 620 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
 | Classification quality | Measured on the synthetic dev set with Jev (below): 0% wrongly hidden at Balanced, 95.8% of noise caught. **Not measured on a real feed.** Run `npm run eval` before trusting Active mode. |
 | Browser-level E2E smoke test | **Not done.** See "Known limitations". |
 
@@ -81,6 +81,8 @@ verdict without a model call; see *Repeated templates* below.
 
 - **Popup**: on/off switch and the installed version; a green **ON** badge on the toolbar icon in any tab where Signal is actually running (a LinkedIn feed page, with Signal on); Review / Active and Relaxed / Balanced / Strict as segmented controls (each with a one-line explanation); highlight on/off; **Model** (provider preset, endpoint, model picker, key; second provider, concurrency, timeout and prices under *Advanced*; Save and Test connection); **This session** (classified, cache hits, repeats, tokens, estimated cost; details on hover; this tab's collapsed/highlighted counts; clear cache); **Your corrections** (below); **Feedback** (list, Export JSONL, Reset). Light and dark follow the system theme.
 - **Your corrections**: for each sensitivity, how many posts you marked *Interested* it would have collapsed (**wrongly hidden**), and how many you marked *Not interested* it would have left up (**missed**), computed locally by the same `decide()` the feed uses and the same `score()` the evaluator uses (`src/corrections.ts`, `src/scoring.ts`). It only scores corrections classified by your current model and prompt version, lists the ones it left out and why (no stored classification, other model, older prompt), and says when a side has fewer than 10 corrections and is too few to judge. At your current sensitivity it also splits the wrongly hidden count by the rule that hid the post (fear, hype, quality, or unattributed for older corrections), so a mistake on the new axis is not read as a quality mistake. The current prompt is v4; corrections saved under earlier prompts stay listed as "older prompt" and can be re-scored by exporting and re-classifying.
+
+When both sides have at least 10 corrections, **Suggest a threshold from my corrections** fits a collapse threshold to those marks (a wrongly hidden post costs three times a miss) and shows what it would change: wrongly hidden, caught and missed, before and after. The first click only previews; the second applies it as the Advanced override, which also moves the fear threshold by the same offset. The fit uses only posts you disagreed with, so it leans toward hiding less; read the before/after line, and clear the Advanced field to return to the presets.
 - **Collapsed post**: a compact bar — "Collapsed", the reason, **Show post**, **Interested**. After revealing: **Hide again**.
 - **Highlighted post**: a restrained green left edge; hover for the reason. No badges.
 - **Expanded post** ("…more"): judged again on its full text, once (at most 3 re-judgements per post per page load). A post you revealed, or expanded to read (you clicked in it while it was visible), is never hidden by the new verdict (it shows "Signal would collapse this · Hide" instead); text that grows without you (LinkedIn loading it in the background, a script) is re-judged but does not un-hide anything by itself. Your marks still apply, and if the new classification fails the post is left as LinkedIn drew it.
@@ -161,7 +163,7 @@ Reliability behaviours: posts stay visible while pending; classification starts 
 ## Tests
 
 ```bash
-npm test            # 615 tests
+npm test            # 620 tests
 npm run typecheck
 SIGNAL_TEST_SLOW_HASH=60 npm test   # same suite with fingerprinting slowed by 60 ms, as on a loaded machine
 ```

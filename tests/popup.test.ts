@@ -608,6 +608,35 @@ describe('your corrections', () => {
     const scoring = await import('../src/scoring');
     expect(vi.mocked(scoring.score).mock.calls.length).toBeGreaterThanOrEqual(3);
   });
+
+  it('suggests a collapse threshold from the corrections, and applies it only on the second click', async () => {
+    const many: Record<string, any> = {};
+    for (let i = 0; i < 10; i++) many[`k${i}`] = { verdict: 'keep', at: i, sample: `k${i}`, classified: rec(noise(0.75)) };
+    for (let i = 0; i < 10; i++) many[`c${i}`] = { verdict: 'collapse', at: i, sample: `c${i}`, classified: rec(noise(0.9)) };
+    setup({ listFeedback: () => many });
+    await load();
+
+    const btn = $('corrCalibrate') as HTMLButtonElement;
+    expect(btn.hidden).toBe(false);
+    btn.click();
+    await flush();
+    // First click only previews: no settings write, but the trade is shown.
+    expect(sent.some((m) => m.type === 'saveSettings')).toBe(false);
+    expect($('corrCalibration').hidden).toBe(false);
+    expect($('corrCalibration').textContent).toContain('wrongly hidden');
+    expect(btn.textContent).toContain('Apply collapse at');
+
+    btn.click();
+    await flush();
+    const save = sent.find((m) => m.type === 'saveSettings');
+    expect(save.patch.collapseConfidence).toBeGreaterThan(0.75);
+  });
+
+  it('offers no calibration while either side has too few marks', async () => {
+    setup();
+    await load();
+    expect(($('corrCalibrate') as HTMLButtonElement).hidden).toBe(true);
+  });
 });
 
 describe('export', () => {

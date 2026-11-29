@@ -1,6 +1,7 @@
 import { PROMPT_VERSION } from '../classifier/prompt';
-import { MIN_PER_SIDE, correctionReport, feedbackToInputs, partitionCorrections, type Excluded, type ExclusionReason } from '../corrections';
+import { MIN_PER_SIDE, correctionReport, feedbackToInputs, groupCorrections, partitionCorrections, suggestCalibration, type Calibration, type Excluded, type ExclusionReason } from '../corrections';
 import { thresholdsFor } from '../policy';
+import type { Prediction } from '../scoring';
 import { MAX_FEEDBACK_ENTRIES, isVerdict } from '../shared/feedback';
 import { REPEAT_MIN_WORDS } from '../shared/similarity';
 import type { FeedbackEntry, Mode, PageStats, PopupMessage, PublicSettings, Sensitivity, Settings, Stats } from '../shared/types';
@@ -40,6 +41,8 @@ const PRESET_CONCURRENCY: Record<string, string> = { [TYPESAFE_ENDPOINT]: '4', [
 
 let settings: PublicSettings | null = null;
 let feedback: Record<string, FeedbackEntry> = {};
+/** A threshold proposed by the calibrate button, waiting for the user to confirm it. */
+let calibration: Calibration | null = null;
 
 function setStatus(text: string, err = false): void {
   const s = $('llmStatus');
@@ -322,6 +325,14 @@ function renderLeftOut(excluded: Excluded[]): void {
   );
 }
 
+/** Every correction for this model, across prompt versions: the quality questions did not change, so the marks are
+ *  still comparable, while the fear answer only exists on newer rows. */
+function correctionsForModel(model: string): Prediction[] {
+  return groupCorrections(feedbackToInputs(feedback))
+    .groups.filter((g) => g.model === model)
+    .flatMap((g) => g.included);
+}
+
 function renderCorrections(): void {
   if (!settings) return;
   const table = $('corrTable');
@@ -331,6 +342,10 @@ function renderCorrections(): void {
   const copiedLine = $('corrCopied');
   notes.replaceChildren();
   copiedLine.hidden = true;
+  const calibBtn = $<HTMLButtonElement>('corrCalibrate');
+  const calibText = $('corrCalibration');
+  calibBtn.hidden = true;
+  calibText.hidden = true;
   const showEmpty = (text: string) => {
     table.hidden = true;
     empty.hidden = false;
@@ -350,6 +365,28 @@ function renderCorrections(): void {
   target.textContent = `Against ${model} · prompt ${PROMPT_VERSION}`;
   $('corrCount').textContent = included.length ? `${included.length} scored` : '';
   renderLeftOut(excluded);
+
+  // Calibration uses every prompt version for this model, because the quality questions are unchanged; a change in
+  // threshold is proposed first, never applied silently.
+  const all = correctionsForModel(model);
+  const current = thresholdsFor(settings.sensitivity, settings.collapseConfidence);
+  if (calibration && Math.abs(calibration.currentThreshold - current.quality) > 0.0001) calibration = null;
+  const suggestion = suggestCalibration(all, settings);
+  if (suggestion) {
+    calibBtn.hidden = false;
+    if (calibration) {
+      calibBtn.textContent = `Apply collapse at ≥${Math.round(calibration.threshold * 100)}%`;
+      calibText.hidden = false;
+      calibText.textContent =
+        `From ${all.length} corrections: wrongly hidden ${calibration.wronglyHidden.before} → ${calibration.wronglyHidden.after}, ` +
+        `caught ${calibration.caught.before} → ${calibration.caught.after}, missed ${calibration.missed.before} → ${calibration.missed.after}. ` +
+        `The fear threshold would move with it, to ≥${Math.round(calibration.fearThreshold * 100)}%.`;
+    } else {
+      calibBtn.textContent = 'Suggest a threshold from my corrections';
+    }
+  } else {
+    calibration = null;
+  }
 
   if (!included.length) {
     return showEmpty(
@@ -522,6 +559,18 @@ async function init(): Promise<void> {
   $('cacheReset').addEventListener('click', async () => {
     await send({ type: 'clearCache' });
     void refreshStats();
+  });
+
+  $('corrCalibrate').addEventListener('click', () => {
+    if (!settings?.model) return;
+    if (!calibration) {
+      calibration = suggestCalibration(correctionsForModel(settings.model), settings);
+      renderCorrections();
+      return;
+    }
+    const applied = calibration;
+    calibration = null;
+    void patch({ collapseConfidence: applied.threshold });
   });
 
   await Promise.all([refreshStats(), refreshFeedback()]);

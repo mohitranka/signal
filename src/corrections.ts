@@ -1,4 +1,4 @@
-import { decide } from './policy';
+import { decide, thresholdsFor } from './policy';
 import { parseRecord } from './classifier/parse';
 import { score, type Prediction, type Row } from './scoring';
 import { isVerdict } from './shared/feedback';
@@ -167,4 +167,69 @@ export function rowsToInputs(rows: Row[]): CorrectionInput[] {
         }
       : { id: r.id, label: r.label },
   );
+}
+
+export interface Calibration {
+  /** Quality threshold as a 0-1 fraction. */
+  threshold: number;
+  /** Fear threshold that the same override would produce (it shifts both axes). */
+  fearThreshold: number;
+  currentThreshold: number;
+  wronglyHidden: { before: number; after: number };
+  missed: { before: number; after: number };
+  caught: { before: number; after: number };
+  changed: boolean;
+}
+
+/**
+ * Propose the collapse threshold that best fits the user's corrections, for the popup's "calibrate" action.
+ *
+ * This is a fit to the marks that exist, not to the feed: every entry is a post the user disagreed with, so the
+ * counts are errors and the proposal is the threshold that makes the fewest of them recur. A wrongly hidden post
+ * costs three times a miss, following the project rule. Returns null while either side has fewer than MIN_PER_SIDE
+ * marks, because below that the result is noise.
+ */
+export function suggestCalibration(
+  included: Prediction[],
+  current: { sensitivity: Sensitivity; collapseThreshold?: number | null },
+): Calibration | null {
+  const kept = included.filter((p) => p.row.label !== 'collapse').length;
+  const low = included.filter((p) => p.row.label === 'collapse').length;
+  if (kept < MIN_PER_SIDE || low < MIN_PER_SIDE) return null;
+
+  const currentThreshold = thresholdsFor(current.sensitivity, current.collapseThreshold).quality;
+  const score = (threshold: number) => {
+    let wronglyHidden = 0,
+      missed = 0,
+      caught = 0;
+    for (const p of included) {
+      const o = p.classification ? decide(p.classification, { sensitivity: current.sensitivity, highlightEnabled: true, collapseThreshold: threshold }).outcome : 'keep';
+      if (p.row.label === 'collapse') o === 'collapse' ? caught++ : missed++;
+      else if (o === 'collapse') wronglyHidden++;
+    }
+    return { wronglyHidden, missed, caught, cost: 3 * wronglyHidden + missed };
+  };
+
+  let best = Math.round(currentThreshold * 100) / 100;
+  let bestScore = score(best);
+  for (let i = 50; i <= 99; i++) {
+    const t = i / 100;
+    const s = score(t);
+    // Prefer a lower cost; on a tie, the smaller move from the current setting, then the higher threshold.
+    if (s.cost < bestScore.cost || (s.cost === bestScore.cost && Math.abs(t - currentThreshold) < Math.abs(best - currentThreshold))) {
+      best = t;
+      bestScore = s;
+    }
+  }
+  const before = score(currentThreshold);
+  const after = score(best);
+  return {
+    threshold: best,
+    fearThreshold: thresholdsFor(current.sensitivity, best).fear,
+    currentThreshold,
+    wronglyHidden: { before: before.wronglyHidden, after: after.wronglyHidden },
+    missed: { before: before.missed, after: after.missed },
+    caught: { before: before.caught, after: after.caught },
+    changed: Math.abs(best - currentThreshold) >= 0.005,
+  };
 }

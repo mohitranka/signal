@@ -9,9 +9,11 @@ import {
   groupCorrections,
   partitionCorrections,
   rowsToInputs,
+  suggestCalibration,
   type CorrectionInput,
 } from '../src/corrections';
 import type { FeedbackEntry } from '../src/shared/types';
+import type { Prediction } from '../src/scoring';
 import { cls, fpFor, gem, noise, record } from './helpers';
 
 vi.mock('../src/scoring', async (importOriginal) => {
@@ -135,6 +137,45 @@ describe('groupCorrections (evaluator: no target, one group per model and prompt
       ['other', V, 1],
     ]);
     expect(excluded).toEqual([{ id: 'g', reason: 'no-classification' }]);
+  });
+});
+
+describe('calibration suggestion', () => {
+  const pred = (id: string, label: 'keep' | 'collapse', confidence: number): Prediction => ({
+    row: { id, source: 'user-feedback', label, text: '' },
+    classification: noise(confidence),
+  });
+
+  it('never proposes anything while either side has too few marks', () => {
+    const few = [...Array.from({ length: MIN_PER_SIDE - 1 }, (_, i) => pred(`k${i}`, 'keep', 0.7)), ...Array.from({ length: 10 }, (_, i) => pred(`c${i}`, 'collapse', 0.9))];
+    expect(suggestCalibration(few, { sensitivity: 'balanced' })).toBeNull();
+  });
+
+  it('raises the threshold when it is hiding posts the user rescued, and reports the trade', () => {
+    // 10 rescued posts the quality rule hides at 0.75; 10 noise posts at 0.90 that it catches.
+    const included = [
+      ...Array.from({ length: 10 }, (_, i) => pred(`k${i}`, 'keep', 0.75)),
+      ...Array.from({ length: 10 }, (_, i) => pred(`c${i}`, 'collapse', 0.9)),
+    ];
+    const s = suggestCalibration(included, { sensitivity: 'balanced' })!;
+    expect(s).not.toBeNull();
+    expect(s.threshold).toBeGreaterThan(0.75);
+    expect(s.wronglyHidden).toEqual({ before: 10, after: 0 });
+    expect(s.caught.after).toBeGreaterThanOrEqual(0);
+    expect(s.changed).toBe(true);
+  });
+
+  it('says nothing needs to change when the current threshold already fits', () => {
+    // The kept posts sit above the threshold; the noise posts sit above it too and are caught.
+    const included = [
+      ...Array.from({ length: 10 }, (_, i) => pred(`k${i}`, 'keep', 0.65)).map((p) => ({ ...p, classification: cls({ confidence: 0.65 }) })),
+      ...Array.from({ length: 10 }, (_, i) => pred(`c${i}`, 'collapse', 0.9)),
+    ];
+    const s = suggestCalibration(included, { sensitivity: 'balanced' })!;
+    expect(s.changed).toBe(false);
+    expect(s.threshold).toBe(0.6);
+    expect(s.wronglyHidden.before).toBe(0);
+    expect(s.caught.before).toBe(10);
   });
 });
 

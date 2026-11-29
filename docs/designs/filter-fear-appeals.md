@@ -38,7 +38,7 @@ The gap is not confidence and not the cut-off. It is that the model is answering
 
 ## Non-Goals
 
-* The calibration/tuning feature from the earlier brainstorm. It stays paused while the user annotates under the current prompt.
+* Rewriting the question wording from annotations. The shipped calibrator only fits the collapse threshold to stored corrections; it does not change what the model is asked.
 * A separate fear switch, slider or provider setting. One control, two thresholds.
 * Politics, grievance, personal misfortune, or a general "negativity" score.
 * Re-labelling eval rows to bring the existing false-positive number down. The fear label is added so the new rule can be measured; the old number is not redefined.
@@ -274,7 +274,7 @@ Treat fear appeals as `collapse` in the existing labels.
 
 ### Future Improvements
 
-* **Calibration from annotations.** The paused feature from the brainstorm: replay stored corrections through the policy and propose a threshold, with the reachability split and an evidence gate. It becomes possible once the kept side has enough marks.
+* **Per-rule calibration.** The threshold fit is shipped in the popup. Fitting the hype and substance gates the same way needs labels with the rule that fired on both sides, which newer corrections will carry.
 * **Remove the dead `usefulness` signal.** It is asked by nobody, always neutral, and touches five test fixtures. Its own change, with its own file list.
 * **A separate fear value.** If Review mode shows the two axes confusing users, the coupling chosen here can be split without changing the stored shape.
 * **Question-set versioning.** `PROMPT_VERSION` currently covers every question. A per-question version would let one question change without re-buying the whole cache; not worth it until a second question changes.
