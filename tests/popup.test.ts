@@ -634,6 +634,25 @@ describe('your corrections', () => {
     expect(save.patch.collapseConfidence).toBeGreaterThan(0.75);
   });
 
+  it('offers the threshold fit when every correction comes from an earlier prompt', async () => {
+    const many: Record<string, any> = {};
+    for (let i = 0; i < 10; i++) many[`k${i}`] = { verdict: 'keep', at: i, sample: `k${i}`, classified: rec(noise(0.75), 'm', 'v3') };
+    for (let i = 0; i < 10; i++) many[`c${i}`] = { verdict: 'collapse', at: i, sample: `c${i}`, classified: rec(noise(0.9), 'm', 'v3') };
+    setup({ listFeedback: () => many });
+    await load();
+    // The table only scores the current prompt, so it is empty; the fit spans prompts and says so.
+    expect($('corrEmpty').textContent).toContain('earlier prompts');
+    expect($('corrEmpty').textContent).toContain('threshold fit');
+    const btn = $('corrCalibrate') as HTMLButtonElement;
+    expect(btn.hidden).toBe(false);
+    btn.click();
+    await flush();
+    expect($('corrCalibration').hidden).toBe(false);
+    btn.click();
+    await flush();
+    expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBeGreaterThan(0.75);
+  });
+
   it('offers no calibration while either side has too few marks', async () => {
     setup();
     await load();

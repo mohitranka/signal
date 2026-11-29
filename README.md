@@ -14,7 +14,7 @@ Design rule: **a wrongly hidden good post costs more than a missed bad one.** An
 |---|---|
 | Extension builds and loads as MV3 | Builds (`dist/`). **Not yet loaded into a real Chrome by me**: no browser was available to the build environment. |
 | LinkedIn selectors | Written from public reference implementations and hand-made fixtures. **Not verified against a live feed.** Expect to touch `src/adapter/linkedin.ts` on first use. |
-| Automated tests | 620 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
+| Automated tests | 621 pass (`npm test`, also with `SIGNAL_TEST_SLOW_HASH`), typecheck clean. |
 | Classification quality | Measured on the synthetic dev set with Jev (below): 0% wrongly hidden at Balanced, 95.8% of noise caught. **Not measured on a real feed.** Run `npm run eval` before trusting Active mode. |
 | Browser-level E2E smoke test | **Not done.** See "Known limitations". |
 
@@ -163,7 +163,7 @@ Reliability behaviours: posts stay visible while pending; classification starts 
 ## Tests
 
 ```bash
-npm test            # 620 tests
+npm test            # 621 tests
 npm run typecheck
 SIGNAL_TEST_SLOW_HASH=60 npm test   # same suite with fingerprinting slowed by 60 ms, as on a loaded machine
 ```

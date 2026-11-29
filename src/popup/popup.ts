@@ -369,6 +369,8 @@ function renderCorrections(): void {
   // Calibration uses every prompt version for this model, because the quality questions are unchanged; a change in
   // threshold is proposed first, never applied silently.
   const all = correctionsForModel(model);
+  const keptAll = all.filter((p) => p.row.label !== 'collapse').length;
+  const lowAll = all.length - keptAll;
   const current = thresholdsFor(settings.sensitivity, settings.collapseConfidence);
   if (calibration && Math.abs(calibration.currentThreshold - current.quality) > 0.0001) calibration = null;
   const suggestion = suggestCalibration(all, settings);
@@ -386,13 +388,20 @@ function renderCorrections(): void {
     }
   } else {
     calibration = null;
+    if (all.length) {
+      // Say why it is unavailable rather than hiding the feature silently.
+      calibText.hidden = false;
+      calibText.textContent = `The threshold fit needs ${MIN_PER_SIDE} marked interested and ${MIN_PER_SIDE} marked not interested for ${model}; you have ${keptAll} and ${lowAll}. Corrections from earlier prompts count too.`;
+    }
   }
 
   if (!included.length) {
     return showEmpty(
-      Object.keys(feedback).length
-        ? 'None of your corrections were classified by this model and prompt yet. New ones will be.'
-        : 'No corrections yet. Mark posts in the feed to see how each sensitivity would have done.',
+      all.length
+        ? `None of your corrections were scored under prompt ${PROMPT_VERSION} yet. The ${all.length} from earlier prompts are not in this table, but the threshold fit above still uses them.`
+        : Object.keys(feedback).length
+          ? 'None of your corrections were classified by this model and prompt yet. New ones will be.'
+          : 'No corrections yet. Mark posts in the feed to see how each sensitivity would have done.',
     );
   }
 
