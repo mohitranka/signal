@@ -121,7 +121,7 @@ describe('explicit collapse threshold', () => {
     $('collapseThreshold').value = '';
     $('save').click();
     await flush();
-    expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBe(0.6);
+    expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBe(0.8);
   });
 });
 

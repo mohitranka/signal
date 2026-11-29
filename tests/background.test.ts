@@ -87,11 +87,11 @@ describe('settings', () => {
   it('normalizes garbage into valid settings', () => {
     const s = normalizeSettings({ mode: 'nuke', concurrency: 999, timeoutMs: 1, endpoint: ' https://x.io/v1/// ', inputPricePerM: -3 });
     expect(normalizeSettings({ collapseConfidence: 0.62 }).collapseConfidence).toBe(0.62);
-    expect(normalizeSettings({ collapseConfidence: 0.3 }).collapseConfidence).toBe(0.6);
-    expect(normalizeSettings({ collapseConfidence: 1.2 }).collapseConfidence).toBe(0.6);
+    expect(normalizeSettings({ collapseConfidence: 0.3 }).collapseConfidence).toBe(0.8);
+    expect(normalizeSettings({ collapseConfidence: 1.2 }).collapseConfidence).toBe(0.8);
     expect(normalizeSettings({ sensitivity: 'strict' }).collapseConfidence).toBe(0.5);
     expect(normalizeSettings({ sensitivity: 'relaxed', collapseConfidence: 0.8 }).collapseConfidence).toBe(0.8);
-    expect(s).toMatchObject({ mode: 'review', collapseConfidence: 0.6, concurrency: 8, timeoutMs: 5000, endpoint: 'https://x.io/v1', inputPricePerM: null });
+    expect(s).toMatchObject({ mode: 'review', collapseConfidence: 0.8, concurrency: 8, timeoutMs: 5000, endpoint: 'https://x.io/v1', inputPricePerM: null });
   });
   it('flags unusable LLM config', () => {
     expect(configProblem({ endpoint: 'nope', model: 'm', apiKey: 'k' })).toMatch(/URL/);

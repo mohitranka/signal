@@ -1,6 +1,6 @@
 import { PROMPT_VERSION } from '../classifier/prompt';
 import { MIN_PER_SIDE, correctionReport, feedbackToInputs, groupCorrections, partitionCorrections, suggestCalibration, type Excluded, type ExclusionReason } from '../corrections';
-import { fearThreshold } from '../policy';
+import { DEFAULT_COLLAPSE, fearThreshold } from '../policy';
 import type { Prediction } from '../scoring';
 import { MAX_FEEDBACK_ENTRIES, isVerdict } from '../shared/feedback';
 import { REPEAT_MIN_WORDS } from '../shared/similarity';
@@ -141,7 +141,7 @@ async function saveLlm(): Promise<boolean> {
     backupEndpoint,
     backupModel: $<HTMLInputElement>('backupModel').value.trim(),
     backupApiKey: $<HTMLInputElement>('backupApiKey').value.trim(),
-    collapseConfidence: Math.min(0.99, Math.max(0.5, (numOrNull('collapseThreshold') ?? 60) / 100)),
+    collapseConfidence: Math.min(0.99, Math.max(0.5, (numOrNull('collapseThreshold') ?? DEFAULT_COLLAPSE * 100) / 100)),
     concurrency: Number($<HTMLInputElement>('concurrency').value),
     timeoutMs: Number($<HTMLInputElement>('timeoutS').value) * 1000,
     ...prices,

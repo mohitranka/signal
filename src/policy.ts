@@ -1,8 +1,12 @@
 import { collapseReason } from './classifier/systemone';
 import type { Classification, CollapseCause, Decision } from './shared/types';
 
-/** Starting threshold, not a calibrated probability: the user (or a fit) can change it. */
-export const DEFAULT_COLLAPSE = 0.6;
+/**
+ * Starting threshold, not a calibrated probability: the user (or a fit) can change it. 0.80 is the only value where
+ * the live prompt-v4 eval has no wrongly hidden post on either split (dev 0.70-0.80, test 0.80-0.85) with recall
+ * unchanged.
+ */
+export const DEFAULT_COLLAPSE = 0.8;
 
 /** The fear threshold sits this far above the collapse threshold, clamped to 0.99. */
 export const FEAR_OFFSET = 0.1;

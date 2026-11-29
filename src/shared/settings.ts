@@ -1,4 +1,5 @@
 import { isSystemOneEndpoint } from '../classifier/systemone';
+import { DEFAULT_COLLAPSE } from '../policy';
 import type { PublicSettings, Settings } from './types';
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -15,7 +16,7 @@ export const DEFAULT_SETTINGS: Settings = {
   inputPricePerM: null,
   outputPricePerM: null,
   repeats: true,
-  collapseConfidence: 0.6,
+  collapseConfidence: DEFAULT_COLLAPSE,
   calibratedAt: null,
   fearSupported: true,
   backupEndpoint: '',

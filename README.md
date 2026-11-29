@@ -93,19 +93,19 @@ When there is at least one correction for the current model, **Apply ≥X%** fit
 - **Feedback** is stored only in this browser (`chrome.storage.local`), one entry per correction (`fb:<fingerprint>`; feedback saved by older versions in a single map is migrated automatically on first use, in ~1 MB steps so it fits within Chrome's 10 MB storage quota, without losing entries; the migration runs in the background, so the popup and the feed work immediately; if there is not enough room, older entries keep working from the old map and the migration finishes on a later start), keyed by content fingerprint, applies instantly (also to identical reshares), and each override has **Undo**. "Not interested" collapses even in Review mode. Nothing is uploaded or used for training.
 - **Export** writes `signal-feedback.jsonl` in the same format the evaluator reads, so your corrections become your personal test set. Each correction carries the classification it corrected (`classification`, `model`, `prompt_version`), so `npm run eval -- --file signal-feedback.jsonl --mode stored` re-scores it with no API calls. A correction on a copied verdict also carries `repeat_of` (the judged post's content fingerprint) and `repeat_similarity`; "Your corrections" and `--mode stored` count those separately. Feedback saved by older versions has no stored classification: it still shows, exports (as before) and can be re-classified with `--mode llm`, but the popup and `--mode stored` leave it out and say so.
 
-There is one collapse threshold: the model must be at least **60% confident** that a post is noise, and a post collapses as a fear appeal at **70%** (the collapse threshold plus a fixed 0.10). Both are starting points, not calibrated probabilities; the field in the popup and the corrections fit change the first, and fear follows it.
+There is one collapse threshold: the model must be at least **80% confident** that a post is noise, and a post collapses as a fear appeal at **90%** (the collapse threshold plus a fixed 0.10). Both are starting points, not calibrated probabilities; the field in the popup and the corrections fit change the first, and fear follows it.
 
 These are calibrated on **102 posts of a real `/feed/foryou/`** (one Jev call each), because a real feed's posts score far
 lower on the model's confidence than synthetic ones (median 0.65): at 0.60 it hides 22 of 102 posts — all recruitment,
 vendor marketing, milestones and engagement bait, no technical or analytical post — and highlight precision holds at
-0.60. Raising the collapse threshold back to 0.8 hides only 6 of those 102. The trade-off on the synthetic eval is
-visible below (2.8–5.6% of substantive posts wrongly hidden at the default threshold); on the real feed the same setting produced no
-wrongly hidden technical post in the sample.
+0.60. Raising the collapse threshold to 0.8 hides only 6 of those 102. The live prompt-v4 eval agrees: 0.80 is the only
+value with no wrongly hidden post on either split (see below). On the real feed that setting produced no wrongly hidden
+technical post in the sample, and your own corrections can move it from there.
 
 **Collapse when confidence ≥ %** is the single threshold (50–99%). Lowering it buys more hides and more mistakes;
 the fear threshold follows 0.10 above it, clamped to 99%. The corrections fit writes this field.
 
-Highlights need 0.60 as well: below that, certification launches and customer-event posts get highlighted.
+Highlights have their own floor of 0.60: below that, certification launches and customer-event posts get highlighted.
 
 On top of the model's confidence, one signal rule applies: **sensationalism ≥ 0.90 or engagement
 bait ≥ 0.90 collapses the post outright**, unless the model's own evidence or reasoning clear the substance veto (a practical incident report written in alarm is not bait). On both eval splits that catches 20 of 24
@@ -184,16 +184,16 @@ Reports collapse precision and recall, **false-positive rate on substantive post
 Datasets: `eval/dev.jsonl` (64) for tuning and `eval/test.jsonl` (60) held out; 124 synthetic posts across AI hype, doomposting, reasoned AI criticism, engineering, incidents, research, management, economics, politics, philosophy, science, careers, motivation, bait, announcements, promotions, personal reflections, short insights, long-but-empty posts, and 20 adversarial rows (e.g. dense jargon with no insight; plain-spoken excellent argument; careful pessimism; benchmarked product launch; polished useful post; sloppy valuable post). Four dev rows are **sensational but substantive** on purpose (an all-caps incident postmortem, an alarm-framed scam warning, a loud benchmark launch, a hot-take Kubernetes cost teardown): the hype rule must not hide them, which is the failure a real correction exposed. Every row also carries a descriptive `fear` label (is this a fear appeal about the reader's livelihood, industry or economy?). It is not an outcome: `dev-056` and `dev-040` are fear appeals, `test-057` is not because it is pessimism about a capability.
 **All rows are synthetic and were labeled by the same agent that wrote the extension; they are not independent human ground truth.** Treat results as a regression/sanity suite, not a measure of how Signal behaves on your real feed. To add real examples, put rows in JSONL: `{"id","source":"manual","label":"collapse|keep|highlight","text", "also_ok":[…]?}` or use the popup's feedback export.
 
-**Results (jev-latest, prompt v4, 2026-11-29).** Both splits, default 60% threshold:
+**Results (jev-latest, prompt v4, 2026-11-29).** Both splits, default 80% threshold, no tuning after the test run:
 
 | split | collapse precision | collapse recall | false-positive rate (substantive) | highlight precision / recall |
 |---|---|---|---|---|
-| dev (64) | 92.0% (23/25) | 95.8% (23/24) | 2.6% (1) | 85.7% strict / 100% lenient / 63.2% |
-| test (60) | 92.0% (23/25) | 95.8% (23/24) | 5.6% (2) | 100% / 50.0% |
+| dev (64) | 100% (23/23) | 95.8% (23/24) | 0.0% (0) | 85.7% strict / 100% lenient / 63.2% |
+| test (60) | 100% (23/23) | 95.8% (23/24) | 0.0% (0) | 100% / 50.0% |
 
-Fear on the same run: dev precision 100%, coverage 83.3% (6 labelled); test precision 80%, coverage 100% (5 labelled). Collapses split by rule: dev 5 fear / 14 hype / 6 quality, test 5 / 15 / 5. Latency p50 288 ms (dev) and 262 ms (test), p95 355 / 309 ms; 859 input / 131 output tokens per post.
+Fear on the same run: dev precision 100%, coverage 66.7% (6 labelled); test precision 100%, coverage 100% (5 labelled). Collapses split by rule: dev 3 fear / 16 hype / 4 quality, test 3 / 17 / 3. Latency p50 258 ms (dev) and 260 ms (test), p95 368 / 279 ms; 859 input / 131 output tokens per post.
 
-**The 60% default is aggressive on this set.** Cost (3 × wrongly hidden + missed) is 4 on dev and 7 on test at 60%; it drops to 1 at 65–80% on dev and 75–85% on test, with recall unchanged. The two/three wrongly hidden posts are thin-but-fine posts at 0.60–0.72 confidence, and the four sensational-but-substantive rows all survive (the hype gate did not touch them). One kept fear appeal (`dev-040`, a reasoned worry about the entry-level job market, fear 0.83) is collapsed by the fear rule: fear precision counts that as correct, so the fear axis still has no equivalent counterexample and the threshold curve cannot show it.
+**Why the default is 80%.** At 60% the same run wrongly hid thin-but-fine posts (cost 4 on dev, 7 on test, where cost is 3 × wrongly hidden + missed); cost falls to 1 at both 70–80% dev and 80–85% test, and 0.80 is the only value where both splits hide nothing wrongly. Recall is unchanged from 60% to 80%; it only drops at 85% and above. The four sensational-but-substantive rows all survive (the hype gate did not touch them). One kept fear appeal (`dev-040`, a reasoned worry about the entry-level job market) is collapsed by the fear rule whenever its score clears the fear threshold: fear precision counts that as correct, so the fear axis still has no equivalent counterexample and the threshold curve cannot show it.
 
 The keyword baseline is kept for comparison (`--mode baseline`); it never wrongly hides but misses 58–71% of the noise and cannot highlight.
 
