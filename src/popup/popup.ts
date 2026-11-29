@@ -385,6 +385,15 @@ function renderCorrections(): void {
         `The fear threshold would move with it, to ≥${Math.round(calibration.fearThreshold * 100)}%.`;
     } else {
       calibBtn.textContent = `Suggest a threshold (fits ≥${Math.round(suggestion.threshold * 100)}% now)`;
+      // Show what is in force even before a fit: after applying, the table stays empty for older-prompt marks, so
+      // without this line the only sign of success would be the Advanced field.
+      calibText.hidden = false;
+      const q = Math.round(current.quality * 100);
+      const f = Math.round(current.fear * 100);
+      calibText.textContent =
+        settings.collapseConfidence != null
+          ? `In force from the Advanced field: quality ≥${q}%, fear ≥${f}%. Clear that field to return to the presets.`
+          : `In force: quality ≥${q}%, fear ≥${f}% (the presets).`;
     }
   } else {
     calibration = null;
@@ -441,9 +450,6 @@ function renderCorrections(): void {
   }
 
   const note = (t: string) => notes.append(el('li', t));
-  if (settings.collapseConfidence != null) {
-    note(`The Advanced threshold (≥${Math.round(settings.collapseConfidence * 100)}%) is in force for quality, so the sensitivity rows share it; fear still follows its own preset plus the same offset.`);
-  }
   const cur = r.rows.find((x) => x.sensitivity === settings!.sensitivity)!;
   const bc = cur.wronglyHiddenByCause;
   const hiddenTotal = bc.fear + bc.hype + bc.noise + bc.unknown;

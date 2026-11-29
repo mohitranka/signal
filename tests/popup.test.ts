@@ -632,6 +632,8 @@ describe('your corrections', () => {
     await flush();
     const save = sent.find((m) => m.type === 'saveSettings');
     expect(save.patch.collapseConfidence).toBeGreaterThan(0.75);
+    // The applied state is visible even though the table is empty for older-prompt marks.
+    expect($('corrCalibration').textContent).toContain('In force');
   });
 
   it('offers the threshold fit when every correction comes from an earlier prompt', async () => {
