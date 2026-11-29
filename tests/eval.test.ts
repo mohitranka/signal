@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadDataset, score, type Prediction, type Row } from '../eval/lib';
+import { formatSweep, loadDataset, score, thresholdSweep, type Prediction, type Row } from '../eval/lib';
 import { cls, gem, noise } from './helpers';
 
 const dev = loadDataset('eval/dev.jsonl');
@@ -71,6 +71,22 @@ describe('metrics', () => {
     expect(m.highlightPrecisionLenient).toBeCloseTo(1);
     expect(m.failures).toBe(1);
   });
+  it('sweeps the threshold with the same cost as the calibration fit', () => {
+    const p: Prediction[] = [
+      { row: row('a', 'collapse'), classification: noise(0.97) },
+      { row: row('b', 'keep'), classification: noise(0.65) },
+      { row: row('c', 'highlight'), classification: noise(0.9) },
+    ];
+    const rows = thresholdSweep(p, { from: 60, to: 80, step: 10 });
+    expect(rows).toEqual([
+      { threshold: 0.6, wronglyHidden: 2, missed: 0, caught: 1, cost: 6 },
+      { threshold: 0.7, wronglyHidden: 1, missed: 0, caught: 1, cost: 3 },
+      { threshold: 0.8, wronglyHidden: 1, missed: 0, caught: 1, cost: 3 },
+    ]);
+    expect(formatSweep(rows, 0.7)).toContain('0.70 *');
+    expect(formatSweep(rows, 0.7)).not.toContain('0.60 *');
+  });
+
   it('responds to the threshold', () => {
     const p = [{ row: row('x', 'collapse'), classification: noise(0.65) }];
     expect(score(p, 0.7).collapsedCount).toBe(0);

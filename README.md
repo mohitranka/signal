@@ -14,7 +14,7 @@ Design rule: **a wrongly hidden good post costs more than a missed bad one.** An
 |---|---|
 | Extension builds and loads as MV3 | Builds (`dist/`). **Not yet loaded into a real Chrome by me**: no browser was available to the build environment. |
 | LinkedIn selectors | Written from public reference implementations and hand-made fixtures. **Not verified against a live feed.** Expect to touch `src/adapter/linkedin.ts` on first use. |
-| Automated tests | 641 pass (`npm test`), typecheck clean. |
+| Automated tests | 642 pass (`npm test`), typecheck clean. |
 | Classification quality | Measured on the synthetic dev set with Jev (below): 0% wrongly hidden at the default threshold, 95.8% of noise caught. **Not measured on a real feed.** Run `npm run eval` before trusting Active mode. |
 | Browser-level E2E smoke test | **Not done.** See "Known limitations". |
 
@@ -159,7 +159,7 @@ Reliability behaviours: posts stay visible while pending; classification starts 
 ## Tests
 
 ```bash
-npm test            # 641 tests
+npm test            # 642 tests
 npm run typecheck
 SIGNAL_TEST_SLOW_HASH=60 npm test   # same suite with fingerprinting slowed by 60 ms, as on a loaded machine
 ```
@@ -179,16 +179,16 @@ npm run eval -- --mode baseline --split test       # keyword baseline, no API
 npm run eval -- --file eval/repeats.jsonl --mode repeats  # which rows count as the same template, no API
 ```
 
-Reports collapse precision and recall, **false-positive rate on substantive posts** (the number that matters), highlight precision (strict, and lenient where `also_ok` allows it) and recall, a confusion matrix, an adversarial-subset line, latency p50/p95, request/token counts, and cost when prices are supplied, at the configured threshold.
+Reports collapse precision and recall, **false-positive rate on substantive posts** (the number that matters), highlight precision (strict, and lenient where `also_ok` allows it) and recall, a confusion matrix, an adversarial-subset line, latency p50/p95, request/token counts, and cost when prices are supplied, at the configured threshold. It also prints a **threshold curve** (50–95%) showing wrongly hidden, missed, caught and cost at each step, so one run shows the trade-off instead of a single point.
 
-Datasets: `eval/dev.jsonl` (60) for tuning and `eval/test.jsonl` (60) held out; 120 synthetic posts across AI hype, doomposting, reasoned AI criticism, engineering, incidents, research, management, economics, politics, philosophy, science, careers, motivation, bait, announcements, promotions, personal reflections, short insights, long-but-empty posts, and 20 adversarial rows (e.g. dense jargon with no insight; plain-spoken excellent argument; careful pessimism; benchmarked product launch; polished useful post; sloppy valuable post). Every row also carries a descriptive `fear` label (is this a fear appeal about the reader's livelihood, industry or economy?). It is not an outcome: `dev-056` and `dev-040` are fear appeals, `test-057` is not because it is pessimism about a capability.
+Datasets: `eval/dev.jsonl` (64) for tuning and `eval/test.jsonl` (60) held out; 124 synthetic posts across AI hype, doomposting, reasoned AI criticism, engineering, incidents, research, management, economics, politics, philosophy, science, careers, motivation, bait, announcements, promotions, personal reflections, short insights, long-but-empty posts, and 20 adversarial rows (e.g. dense jargon with no insight; plain-spoken excellent argument; careful pessimism; benchmarked product launch; polished useful post; sloppy valuable post). Four dev rows are **sensational but substantive** on purpose (an all-caps incident postmortem, an alarm-framed scam warning, a loud benchmark launch, a hot-take Kubernetes cost teardown): the hype rule must not hide them, which is the failure a real correction exposed. Every row also carries a descriptive `fear` label (is this a fear appeal about the reader's livelihood, industry or economy?). It is not an outcome: `dev-056` and `dev-040` are fear appeals, `test-057` is not because it is pessimism about a capability.
 **All rows are synthetic and were labeled by the same agent that wrote the extension; they are not independent human ground truth.** Treat results as a regression/sanity suite, not a measure of how Signal behaves on your real feed. To add real examples, put rows in JSONL: `{"id","source":"manual","label":"collapse|keep|highlight","text", "also_ok":[…]?}` or use the popup's feedback export.
 
 **Results (Jev 1.14 on OpenCode Go, 2026-11-28).** Both splits, default 60% threshold, no tuning after the test run:
 
 | split | collapse precision | collapse recall | false-positive rate (substantive) | highlight precision / recall |
 |---|---|---|---|---|
-| dev (60) | 96.0% (24/25) | 100% | 2.8% (1) | 100% / 61.1% |
+| dev (60, before the four counterexample rows) | 96.0% (24/25) | 100% | 2.8% (1) | 100% / 61.1% |
 | test (60) | 92.0% (23/25) | 95.8% | 5.6% (2) | 100% / 50.0% |
 
 At a 50% threshold, one substantive post is wrongly hidden (2.8%) and collapse recall reaches 100%. Latency p50 ≈ 370 ms, p95 ≈ 500 ms,

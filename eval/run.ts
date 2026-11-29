@@ -17,7 +17,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { baselineClassify } from './baseline';
-import { Prediction, formatMetrics, loadDataset, score, toInput, usageSummary, type Row } from './lib';
+import { Prediction, formatMetrics, formatSweep, loadDataset, score, thresholdSweep, toInput, usageSummary, type Row } from './lib';
 import { classifyPost } from '../src/classifier/client';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
 import { DEFAULT_COLLAPSE } from '../src/policy';
@@ -83,6 +83,7 @@ async function main() {
   const outP = opt('out-price') ? Number(opt('out-price')) : undefined;
   console.log(`\nresults (${preds.length} posts, ${preds.filter((p) => !p.classification).length} classification failures scored as keep):`);
   console.log(formatMetrics('threshold', score(preds, DEFAULT_COLLAPSE)));
+  console.log(`\nthreshold curve (* = default ${DEFAULT_COLLAPSE.toFixed(2)}):\n` + formatSweep(thresholdSweep(preds), DEFAULT_COLLAPSE));
   if (mode === 'llm') console.log('\nusage:\n' + usageSummary(preds, inP, outP));
 
   const firstErr = preds.find((p) => p.error)?.error;

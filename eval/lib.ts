@@ -3,10 +3,10 @@ import { coerceClassification } from '../src/classifier/parse';
 import { FP_PATTERN } from '../src/shared/feedback';
 import { REPEAT_THRESHOLD } from '../src/shared/similarity';
 import type { PostInput } from '../src/shared/types';
-import type { Metrics, Prediction, Row } from '../src/scoring';
+import { score, type Metrics, type Prediction, type Row } from '../src/scoring';
 
 // Scoring lives in src/scoring.ts so the extension popup runs the same code. Re-exported for eval/ callers.
-export { score, type Metrics, type Prediction, type Row } from '../src/scoring';
+export { score, type Metrics, type Prediction, type Row };
 
 export function loadDataset(path: string, opts: { requireFear?: boolean } = {}): Row[] {
   const rows: Row[] = [];
@@ -64,6 +64,44 @@ export function formatMetrics(name: string, m: Metrics): string {
     `            fear P=${pct(m.fearPrecision)} coverage=${pct(m.fearCoverage)} (${m.fearRows} labelled) | collapsed by ${causes}`,
     `            confusion label→outcome  collapse:[${c.collapse.collapse},${c.collapse.keep},${c.collapse.highlight}]  keep:[${c.keep.collapse},${c.keep.keep},${c.keep.highlight}]  highlight:[${c.highlight.collapse},${c.highlight.keep},${c.highlight.highlight}]  (cols: collapse,keep,highlight; includes fear rows)`,
   ].join('\n');
+}
+
+export interface SweepRow {
+  threshold: number;
+  wronglyHidden: number;
+  missed: number;
+  caught: number;
+  /** Same cost as the popup's calibration fit: a wrongly hidden post costs three times a miss. */
+  cost: number;
+}
+
+/**
+ * What the labelled rows would look like at each threshold, so a single run shows the trade-off instead of one point.
+ * Counts match the calibration fit: kept/highlight rows collapsed (fear rows excluded, as on the quality axis) and
+ * labelled-collapse rows not collapsed.
+ */
+export function thresholdSweep(preds: Prediction[], opts: { from?: number; to?: number; step?: number } = {}): SweepRow[] {
+  const { from = 50, to = 95, step = 5 } = opts;
+  const rows: SweepRow[] = [];
+  for (let i = from; i <= to; i += step) {
+    const threshold = i / 100;
+    const m = score(preds, threshold);
+    const wronglyHidden = m.falsePositives.length;
+    const missed = m.confusion.collapse.keep + m.confusion.collapse.highlight;
+    rows.push({ threshold, wronglyHidden, missed, caught: m.confusion.collapse.collapse, cost: 3 * wronglyHidden + missed });
+  }
+  return rows;
+}
+
+export function formatSweep(rows: SweepRow[], current: number): string {
+  const lines = [`  ${'threshold'.padEnd(10)}${'wrongly hidden'.padStart(15)}${'missed'.padStart(8)}${'caught'.padStart(8)}${'cost'.padStart(6)}`];
+  for (const r of rows) {
+    const mark = Math.abs(r.threshold - current) < 0.005 ? ' *' : '';
+    lines.push(
+      `  ${(r.threshold.toFixed(2) + mark).padEnd(10)}${String(r.wronglyHidden).padStart(15)}${String(r.missed).padStart(8)}${String(r.caught).padStart(8)}${String(r.cost).padStart(6)}`,
+    );
+  }
+  return lines.join('\n');
 }
 
 export function percentile(values: number[], p: number): number | null {
