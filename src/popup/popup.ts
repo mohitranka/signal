@@ -309,7 +309,7 @@ function renderLeftOut(excluded: Excluded[]): void {
   if (!excluded.length) return;
   const count = (r: ExclusionReason) => excluded.filter((x) => x.reason === r).length;
   const parts = REASON_ORDER.filter((r) => count(r) > 0).map((r) => `${count(r)} ${REASON_LABEL[r]}`);
-  $('corrLeftOutSummary').textContent = `${excluded.length} not scored in this table · ${parts.join(', ')}`;
+  $('corrLeftOutSummary').textContent = `Not scored in this table: ${parts.map((p) => p.replace(/^\d+ /, '')).join(', ')}`;
   const at = (x: Excluded) => Number(feedback[x.id]?.at) || 0;
   const sorted = [...excluded].sort((a, b) => REASON_ORDER.indexOf(a.reason) - REASON_ORDER.indexOf(b.reason) || at(b) - at(a));
   $('corrLeftOutList').replaceChildren(
@@ -379,7 +379,7 @@ function renderCorrections(): void {
     // threshold already matches, the click records the fit as applied so newer corrections can be counted.
     calibBtn.disabled = false;
     calibBtn.textContent = suggestion.changed
-      ? `Apply ≥${pct}% from my ${all.length} corrections`
+      ? `Apply ≥${pct}%`
       : `Already fits: ≥${pct}% · mark applied`;
     const q = Math.round(current.quality * 100);
     const f = Math.round(current.fear * 100);
@@ -397,8 +397,8 @@ function renderCorrections(): void {
       const newer = all.filter((p) => (feedback[p.row.id]?.at ?? 0) > calibratedAt).length;
       pending =
         newer === 0
-          ? ` No corrections since the last fit (${settings.calibratedFrom ?? 0} used then).`
-          : ` ${newer} correction${newer === 1 ? '' : 's'} newer than the last fit, which used ${settings.calibratedFrom ?? 0}.`;
+          ? ' No corrections newer than the last fit.'
+          : ` ${newer} correction${newer === 1 ? '' : 's'} newer than the last fit.`;
     }
     calibText.hidden = false;
     calibText.textContent = inForce + effect + pending;
@@ -413,7 +413,7 @@ function renderCorrections(): void {
   if (!included.length) {
     return showEmpty(
       all.length
-        ? `None of your corrections were scored under prompt ${PROMPT_VERSION} yet. The ${all.length} from earlier prompts are not in this table, but the threshold fit above still uses them.`
+        ? `None of your corrections were scored under prompt ${PROMPT_VERSION} yet. Corrections from earlier prompts are not in this table, but the threshold fit above still uses them.`
         : Object.keys(feedback).length
           ? 'None of your corrections were classified by this model and prompt yet. New ones will be.'
           : 'No corrections yet. Mark posts in the feed to see how each sensitivity would have done.',
@@ -593,7 +593,7 @@ async function init(): Promise<void> {
       collapseThreshold: settings.collapseConfidence,
     });
     if (!fit) return;
-    const stamp = { calibratedAt: Date.now(), calibratedFrom: all.length };
+    const stamp = { calibratedAt: Date.now() };
     void patch(fit.changed ? { collapseConfidence: fit.threshold, ...stamp } : stamp);
   });
 
