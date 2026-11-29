@@ -503,7 +503,7 @@ export class FeedController {
     }
     const c = st.record?.classification;
     if (!c) return null;
-    const r = decide(c, { sensitivity: this.settings.sensitivity, highlightEnabled: this.settings.highlight, collapseThreshold: this.settings.collapseConfidence });
+    const r = decide(c, { collapseThreshold: this.settings.collapseConfidence, highlightEnabled: this.settings.highlight });
     // A model verdict never hides a post you revealed, or (Active mode) expanded to read. That only matters when the
     // verdict is collapse: otherwise there is nothing to keep visible, and no "Collapsed by Signal" bar.
     // Only in Active mode: Review mode hides nothing by itself, so it shows its normal annotation (the flags are kept,
@@ -579,9 +579,8 @@ export class FeedController {
       rec && this.settings
         ? (() => {
             const r = decide(rec.classification, {
-              sensitivity: this.settings!.sensitivity,
-              highlightEnabled: this.settings!.highlight,
               collapseThreshold: this.settings!.collapseConfidence,
+              highlightEnabled: this.settings!.highlight,
             });
             return r.outcome === 'collapse' ? r.cause : undefined;
           })()

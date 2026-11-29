@@ -55,10 +55,10 @@ describe('P1: overlapping saves keep every update', () => {
     const t = setup();
     await Promise.all([
       t.handle({ type: 'saveSettings', patch: { mode: 'active' } }, false),
-      t.handle({ type: 'saveSettings', patch: { sensitivity: 'strict' } }, false),
+      t.handle({ type: 'saveSettings', patch: { collapseConfidence: 0.5 } }, false),
       t.handle({ type: 'saveSettings', patch: { highlight: false } }, false),
     ]);
-    expect(await t.settings.load()).toMatchObject({ mode: 'active', sensitivity: 'strict', highlight: false });
+    expect(await t.settings.load()).toMatchObject({ mode: 'active', collapseConfidence: 0.5, highlight: false });
   });
 
   it('a failed write does not block the queue', async () => {

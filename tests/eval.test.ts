@@ -62,7 +62,7 @@ describe('metrics', () => {
     { row: row('f', 'keep'), classification: null }, // failure => keep
   ];
   it('computes precision, recall, false-positive rate, and highlight precision', () => {
-    const m = score(preds, 'balanced');
+    const m = score(preds, 0.6);
     expect(m.collapsePrecision).toBeCloseTo(1 / 2);
     expect(m.collapseRecall).toBeCloseTo(1 / 2);
     expect(m.falsePositiveRate).toBeCloseTo(1 / 4);
@@ -71,9 +71,9 @@ describe('metrics', () => {
     expect(m.highlightPrecisionLenient).toBeCloseTo(1);
     expect(m.failures).toBe(1);
   });
-  it('responds to sensitivity', () => {
+  it('responds to the threshold', () => {
     const p = [{ row: row('x', 'collapse'), classification: noise(0.65) }];
-    expect(score(p, 'relaxed').collapsedCount).toBe(0); // relaxed 0.70
-    expect(score(p, 'strict').collapsedCount).toBe(1); // strict 0.50
+    expect(score(p, 0.7).collapsedCount).toBe(0);
+    expect(score(p, 0.5).collapsedCount).toBe(1);
   });
 });

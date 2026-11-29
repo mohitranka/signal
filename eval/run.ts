@@ -20,6 +20,7 @@ import { baselineClassify } from './baseline';
 import { Prediction, formatMetrics, loadDataset, score, toInput, usageSummary, type Row } from './lib';
 import { classifyPost } from '../src/classifier/client';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
+import { DEFAULT_COLLAPSE } from '../src/policy';
 import { printable } from '../src/classifier/parse';
 import { TaskQueue } from '../src/classifier/queue';
 import { MIN_PER_SIDE, correctionReport, groupCorrections, rowsToInputs } from '../src/corrections';
@@ -81,22 +82,22 @@ async function main() {
   const inP = opt('in-price') ? Number(opt('in-price')) : undefined;
   const outP = opt('out-price') ? Number(opt('out-price')) : undefined;
   console.log(`\nresults (${preds.length} posts, ${preds.filter((p) => !p.classification).length} classification failures scored as keep):`);
-  for (const s of ['relaxed', 'balanced', 'strict'] as const) console.log(formatMetrics(s, score(preds, s)));
+  console.log(formatMetrics('threshold', score(preds, DEFAULT_COLLAPSE)));
   if (mode === 'llm') console.log('\nusage:\n' + usageSummary(preds, inP, outP));
 
   const firstErr = preds.find((p) => p.error)?.error;
   if (firstErr) console.log(`\nfirst classification error: ${printable(firstErr)}`);
 
-  const bal = score(preds, 'balanced');
-  if (bal.falsePositives.length) console.log(`\nbalanced false positives: ${bal.falsePositives.map(printable).join(', ')}`);
+  const bal = score(preds, DEFAULT_COLLAPSE);
+  if (bal.falsePositives.length) console.log(`\nfalse positives: ${bal.falsePositives.map(printable).join(', ')}`);
   const adv = preds.filter((p) => p.row.adversarial);
   if (adv.length) {
-    const a = score(adv, 'balanced');
+    const a = score(adv, DEFAULT_COLLAPSE);
     const right = adv.filter((p) => {
-      const o = p.classification ? score([p], 'balanced') : null;
+      const o = p.classification ? score([p], DEFAULT_COLLAPSE) : null;
       return o && (o.confusion[p.row.label][p.row.label] > 0 || (p.row.also_ok ?? []).some((x) => o.confusion[p.row.label][x] > 0));
     }).length;
-    console.log(`adversarial subset (${adv.length}): ${right} correct under balanced, FPR=${a.falsePositiveRate === null ? 'n/a' : (a.falsePositiveRate * 100).toFixed(1) + '%'}`);
+    console.log(`adversarial subset (${adv.length}): ${right} correct, FPR=${a.falsePositiveRate === null ? 'n/a' : (a.falsePositiveRate * 100).toFixed(1) + '%'}`);
   }
   console.log('\nNote: labels on synthetic rows were written by the same agent that built the extension; they are not independent ground truth.');
 }
@@ -112,18 +113,17 @@ function reportStored(rows: Row[]): void {
     if (g.promptVersion !== PROMPT_VERSION) {
       console.log(`  note: this group predates prompt ${PROMPT_VERSION}; the fear rule is inert for it.`);
     }
-    for (const s of ['relaxed', 'balanced', 'strict'] as const) console.log(formatMetrics(s, score(g.included, s)));
-    const r = correctionReport(g.included);
-    console.log(`  corrections: ${r.rows.map((x) => `${x.sensitivity} hidden ${x.wronglyHidden}/${r.keptTotal} missed ${x.missed}/${r.lowQualityTotal}`).join(' | ')}`);
+    console.log(formatMetrics('threshold', score(g.included, DEFAULT_COLLAPSE)));
+    const r = correctionReport(g.included, { threshold: DEFAULT_COLLAPSE });
+    console.log(`  corrections at >=${Math.round(r.threshold * 100)}%: hidden ${r.wronglyHidden}/${r.keptTotal} missed ${r.missed}/${r.lowQualityTotal}`);
     if (!r.hiddenMeaningful || !r.missedMeaningful) {
       console.log(`  too few to judge: need ${MIN_PER_SIDE}+ worth keeping and ${MIN_PER_SIDE}+ low quality (have ${r.keptTotal} and ${r.lowQualityTotal})`);
     }
     if (r.copiedTotal > 0) {
-      const parts = r.rows.map((x) => `${x.sensitivity} hidden ${x.copiedWronglyHidden ?? 0} missed ${x.copiedMissed ?? 0}`);
-      console.log(`  copied from a similar post (${r.copiedTotal}): ${parts.join(' | ')}`);
+      console.log(`  copied from a similar post (${r.copiedTotal}): hidden ${r.copiedWronglyHidden ?? 0} missed ${r.copiedMissed ?? 0}`);
     }
-    const fp = score(g.included, 'balanced').falsePositives;
-    if (fp.length) console.log(`  balanced false positives: ${fp.map(printable).join(', ')}`);
+    const fp = score(g.included, DEFAULT_COLLAPSE).falsePositives;
+    if (fp.length) console.log(`  false positives: ${fp.map(printable).join(', ')}`);
   }
   if (excluded.length) console.log(`\nleft out (no stored classification): ${excluded.length} (${excluded.map((x) => printable(x.id)).join(', ')})`);
 }

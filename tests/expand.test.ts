@@ -17,7 +17,7 @@ import { cls, gem, noise } from './helpers';
 
 const SETTLE_MS = 30;
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
-  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/systemone/v1', model: 'm',
+  enabled: true, mode: 'active', highlight: true, collapseConfidence: 0.6, endpoint: 'https://x/systemone/v1', model: 'm',
   concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
 });
 
@@ -389,14 +389,14 @@ describe('never hidden behind your back', () => {
     expect(h.calls().slice(before).some((c) => c.input.text.includes('We closed our Q3'))).toBe(false);
   });
 
-  it('regression guard: lowering the sensitivity after a reveal leaves no bar', async () => {
+  it('regression guard: raising the threshold after a reveal leaves no bar', async () => {
     document.body.innerHTML = feed(classicPost('n', 'Everyone says this, nobody does it. Agree? Comment below.'));
-    const h = harness({ sensitivity: 'strict' }, () => noise(0.6)); // collapses at strict (0.50) but not relaxed (0.70)
+    const h = harness({ collapseConfidence: 0.5 }, () => noise(0.6)); // collapses at 0.50 but not at 0.70
     await h.controller.start();
     await settled();
     click('n', 'Show post');
     expect(barOf('n')!.querySelector('.label')!.textContent).toBe('Collapsed by Signal');
-    h.set({ sensitivity: 'relaxed' });
+    h.set({ collapseConfidence: 0.7 });
     await h.controller.onSettingsChanged();
     expect(hidden('n')).toBe(false);
     expect(barOf('n')).toBeNull();

@@ -26,63 +26,54 @@ describe('toolbar badge', () => {
 });
 
 describe('decision policy', () => {
-  const opts = (sensitivity: 'relaxed' | 'balanced' | 'strict', highlightEnabled = true) => ({ sensitivity, highlightEnabled });
+  const opts = (collapseThreshold = 0.6, highlightEnabled = true) => ({ collapseThreshold, highlightEnabled });
 
-  it('collapse thresholds tighten with sensitivity', () => {
-    // Calibrated on 102 posts of a real feed: relaxed 0.70, balanced 0.60, strict 0.50.
-    const c = noise(0.55);
-    expect(decide(c, opts('relaxed')).outcome).toBe('keep');
-    expect(decide(c, opts('balanced')).outcome).toBe('keep');
-    expect(decide(c, opts('strict')).outcome).toBe('collapse');
-    expect(decide(noise(0.62), opts('balanced')).outcome).toBe('collapse');
-    expect(decide(noise(0.68), opts('relaxed')).outcome).toBe('keep');
-    expect(decide(noise(0.72), opts('relaxed')).outcome).toBe('collapse');
-  });
-
-  it('an explicit threshold overrides the sensitivity, and reverts when cleared', () => {
-    expect(decide(noise(0.62), opts('relaxed')).outcome).toBe('keep');
-    expect(decide(noise(0.62), { ...opts('relaxed'), collapseThreshold: 0.6 }).outcome).toBe('collapse');
-    expect(decide(noise(0.62), { ...opts('relaxed'), collapseThreshold: null }).outcome).toBe('keep');
+  it('the single threshold decides a collapse', () => {
+    expect(decide(noise(0.55), opts(0.6)).outcome).toBe('keep');
+    expect(decide(noise(0.55), opts(0.5)).outcome).toBe('collapse');
+    expect(decide(noise(0.62), opts(0.6)).outcome).toBe('collapse');
+    expect(decide(noise(0.72), opts(0.8)).outcome).toBe('keep');
+    expect(decide(noise(0.72), opts(0.6)).outcome).toBe('collapse');
   });
 
   it('says which gate overruled a collapse verdict', () => {
     const shallow = cls({ decision: 'collapse', confidence: 0.5, signals: { sensationalism: 0.6 } });
-    expect(decide(shallow, opts('balanced')).veto).toBe('confidence');
+    expect(decide(shallow, opts(0.6)).veto).toBe('confidence');
     const substantive = cls({ decision: 'collapse', confidence: 0.9, signals: { evidence: 0.7, sensationalism: 0.6 } });
-    expect(decide(substantive, opts('balanced')).veto).toBe('substance');
+    expect(decide(substantive, opts(0.6)).veto).toBe('substance');
     const noNoise = cls({ decision: 'collapse', confidence: 0.9, signals: { sensationalism: 0.1, engagement_bait: 0.2, originality: 0.5 } });
-    expect(decide(noNoise, opts('balanced')).veto).toBe('no-noise');
-    expect(decide(noise(0.9), opts('balanced')).veto).toBeUndefined();
+    expect(decide(noNoise, opts(0.6)).veto).toBe('no-noise');
+    expect(decide(noise(0.9), opts(0.6)).veto).toBeUndefined();
   });
 
   it('collapses obvious bait whatever the model said about it', () => {
     // 20/24 noise posts on both eval splits, zero substantive posts wrongly hidden.
     const bait = cls({ decision: 'keep', confidence: 0.3, signals: { evidence: 0.2, reasoning: 0.2, sensationalism: 0.3, engagement_bait: 0.95 } });
     const hype = cls({ decision: 'keep', confidence: 0.4, signals: { evidence: 0.2, reasoning: 0.2, sensationalism: 0.92, engagement_bait: 0.1 } });
-    expect(decide(bait, opts('relaxed')).outcome).toBe('collapse');
-    expect(decide(hype, opts('relaxed')).outcome).toBe('collapse');
+    expect(decide(bait, opts(0.7)).outcome).toBe('collapse');
+    expect(decide(hype, opts(0.7)).outcome).toBe('collapse');
     const near = cls({ decision: 'keep', confidence: 0.9, signals: { sensationalism: 0.85, engagement_bait: 0.1 } });
-    expect(decide(near, opts('relaxed')).outcome).toBe('keep'); // below the bar: leave it to the confidence path
+    expect(decide(near, opts(0.7)).outcome).toBe('keep'); // below the bar: leave it to the confidence path
   });
 
   it('never collapses a post the model itself scores as substantive', () => {
     const contradictory = cls({ decision: 'collapse', confidence: 0.99, signals: { evidence: 0.9, reasoning: 0.8, sensationalism: 0.8 } });
-    expect(decide(contradictory, opts('strict')).outcome).toBe('keep');
+    expect(decide(contradictory, opts(0.5)).outcome).toBe('keep');
   });
 
   it('requires positive evidence of noise, not just an absence of substance', () => {
     const vague = cls({ decision: 'collapse', confidence: 0.99, signals: { originality: 0.6, evidence: 0.2, reasoning: 0.2, sensationalism: 0.1, engagement_bait: 0.1 } });
-    expect(decide(vague, opts('strict')).outcome).toBe('keep');
+    expect(decide(vague, opts(0.5)).outcome).toBe('keep');
   });
 
   it('highlights confident highlight verdicts, and only when enabled', () => {
-    expect(decide(gem(0.9), opts('balanced')).outcome).toBe('highlight');
-    expect(decide(gem(0.5), opts('balanced')).outcome).toBe('keep');
-    expect(decide(gem(0.95), opts('balanced', false)).outcome).toBe('keep');
+    expect(decide(gem(0.9), opts(0.6)).outcome).toBe('highlight');
+    expect(decide(gem(0.5), opts(0.6)).outcome).toBe('keep');
+    expect(decide(gem(0.95), opts(0.6, false)).outcome).toBe('keep');
   });
 
   it('passes keep through and reports the raw model decision', () => {
-    const r = decide(noise(0.5), opts('balanced'));
+    const r = decide(noise(0.5), opts(0.6));
     expect(r.outcome).toBe('keep');
     expect(r.modelDecision).toBe('collapse');
   });
@@ -94,11 +85,13 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.model).toBe('');
   });
   it('normalizes garbage into valid settings', () => {
-    const s = normalizeSettings({ mode: 'nuke', sensitivity: 9, concurrency: 999, timeoutMs: 1, endpoint: ' https://x.io/v1/// ', inputPricePerM: -3 });
+    const s = normalizeSettings({ mode: 'nuke', concurrency: 999, timeoutMs: 1, endpoint: ' https://x.io/v1/// ', inputPricePerM: -3 });
     expect(normalizeSettings({ collapseConfidence: 0.62 }).collapseConfidence).toBe(0.62);
-    expect(normalizeSettings({ collapseConfidence: 0.3 }).collapseConfidence).toBeNull();
-    expect(normalizeSettings({ collapseConfidence: 1.2 }).collapseConfidence).toBeNull();
-    expect(s).toMatchObject({ mode: 'review', sensitivity: 'balanced', concurrency: 8, timeoutMs: 5000, endpoint: 'https://x.io/v1', inputPricePerM: null });
+    expect(normalizeSettings({ collapseConfidence: 0.3 }).collapseConfidence).toBe(0.6);
+    expect(normalizeSettings({ collapseConfidence: 1.2 }).collapseConfidence).toBe(0.6);
+    expect(normalizeSettings({ sensitivity: 'strict' }).collapseConfidence).toBe(0.5);
+    expect(normalizeSettings({ sensitivity: 'relaxed', collapseConfidence: 0.8 }).collapseConfidence).toBe(0.8);
+    expect(s).toMatchObject({ mode: 'review', collapseConfidence: 0.6, concurrency: 8, timeoutMs: 5000, endpoint: 'https://x.io/v1', inputPricePerM: null });
   });
   it('flags unusable LLM config', () => {
     expect(configProblem({ endpoint: 'nope', model: 'm', apiKey: 'k' })).toMatch(/URL/);

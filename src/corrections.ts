@@ -1,8 +1,8 @@
-import { decide, thresholdsFor } from './policy';
+import { decide, fearThreshold } from './policy';
 import { parseRecord } from './classifier/parse';
 import { score, type Prediction, type Row } from './scoring';
 import { isVerdict } from './shared/feedback';
-import type { ClassificationRecord, CollapseCause, Decision, FeedbackEntry, Sensitivity } from './shared/types';
+import type { ClassificationRecord, CollapseCause, Decision, FeedbackEntry } from './shared/types';
 
 /**
  * "Your corrections": replay the user's feedback through the feed's own policy (via score(), shared with eval/)
@@ -12,7 +12,6 @@ import type { ClassificationRecord, CollapseCause, Decision, FeedbackEntry, Sens
 /** Below this many corrections on a side, that side's count is reported as too few to mean anything. */
 export const MIN_PER_SIDE = 10;
 
-const SENSITIVITIES: readonly Sensitivity[] = ['relaxed', 'balanced', 'strict'];
 
 export type ExclusionReason = 'no-classification' | 'different-model' | 'different-prompt';
 
@@ -43,14 +42,20 @@ const toPrediction = (id: string, label: Decision, rec: ClassificationRecord): P
 });
 
 /** Keep corrections whose classification came from the target model and prompt version; say why the rest were left out. */
-export function partitionCorrections(items: CorrectionInput[], target: Target): { included: Prediction[]; excluded: Excluded[] } {
+export function partitionCorrections(
+  items: CorrectionInput[],
+  target: Target,
+  opts: { anyPrompt?: boolean } = {},
+): { included: Prediction[]; excluded: Excluded[] } {
   const included: Prediction[] = [];
   const excluded: Excluded[] = [];
   for (const item of items) {
     const rec = parseRecord(item.record);
     if (!rec) excluded.push({ id: item.id, reason: 'no-classification' });
     else if (rec.model !== target.model) excluded.push({ id: item.id, reason: 'different-model', model: rec.model, promptVersion: rec.promptVersion });
-    else if (rec.promptVersion !== target.promptVersion) excluded.push({ id: item.id, reason: 'different-prompt', model: rec.model, promptVersion: rec.promptVersion });
+    else if (!opts.anyPrompt && rec.promptVersion !== target.promptVersion) excluded.push({ id: item.id, reason: 'different-prompt', model: rec.model, promptVersion: rec.promptVersion });
+    // anyPrompt: the question set changed, but the quality questions did not, so earlier verdicts are still scorable
+    // against the current policy. The fear answer is simply absent on them (the rule stays inert).
     else included.push(toPrediction(item.id, item.label, rec));
   }
   return { included, excluded };
@@ -81,32 +86,26 @@ export function groupCorrections(items: CorrectionInput[]): { groups: Correction
   return { groups, excluded };
 }
 
-export interface SensitivityRow {
-  sensitivity: Sensitivity;
-  /** Marked worth keeping (or highlight), but this sensitivity would collapse it. */
-  wronglyHidden: number;
-  /** Marked low quality, but this sensitivity would keep or highlight it. */
-  missed: number;
-  /** Of those, corrections on verdicts copied from a similar post. Present only when some were (copiedTotal > 0). */
-  copiedWronglyHidden?: number;
-  copiedMissed?: number;
-  /** Which rule wrongly hid the kept posts at this sensitivity. */
-  wronglyHiddenByCause: Record<CollapseCause | 'unknown', number>;
-}
-
 export interface CorrectionReport {
-  rows: SensitivityRow[];
+  /** The threshold these counts were computed at. */
+  threshold: number;
+  /** Marked worth keeping (or highlight), but the policy would collapse it. */
+  wronglyHidden: number;
+  /** Marked low quality, but the policy would keep or highlight it. */
+  missed: number;
   keptTotal: number;
   lowQualityTotal: number;
   hiddenMeaningful: boolean;
   missedMeaningful: boolean;
   /** Corrections on verdicts copied from a similar post (included in the totals above). */
   copiedTotal: number;
-  /** At the current sensitivity's rows: which rule wrongly hid the kept posts. */
+  copiedWronglyHidden?: number;
+  copiedMissed?: number;
+  /** Which rule wrongly hid the kept posts. */
   wronglyHiddenByCause: Record<CollapseCause | 'unknown', number>;
 }
 
-export function correctionReport(included: Prediction[], opts: { collapseThreshold?: number | null } = {}): CorrectionReport {
+export function correctionReport(included: Prediction[], opts: { threshold: number }): CorrectionReport {
   let keptTotal = 0;
   let lowQualityTotal = 0;
   for (const p of included) {
@@ -114,32 +113,33 @@ export function correctionReport(included: Prediction[], opts: { collapseThresho
     else keptTotal++;
   }
   const copied = included.filter((p) => p.copied);
-  const counts = (preds: Prediction[], sensitivity: Sensitivity) => {
-    const c = score(preds, sensitivity, true, opts.collapseThreshold).confusion;
+  const counts = (preds: Prediction[]) => {
+    const c = score(preds, opts.threshold).confusion;
     return { wronglyHidden: c.keep.collapse + c.highlight.collapse, missed: c.collapse.keep + c.collapse.highlight };
   };
-  const rows = SENSITIVITIES.map((sensitivity): SensitivityRow => {
-    const all = counts(included, sensitivity);
-    const byCause: Record<CollapseCause | 'unknown', number> = { fear: 0, hype: 0, noise: 0, unknown: 0 };
-    for (const p of included) {
-      if (p.row.label === 'collapse' || !p.classification) continue;
-      const r = decide(p.classification, { sensitivity, highlightEnabled: true, collapseThreshold: opts.collapseThreshold });
-      if (r.outcome === 'collapse') byCause[r.cause ?? 'unknown']++;
-    }
-    if (!copied.length) return { sensitivity, ...all, wronglyHiddenByCause: byCause };
-    // Same policy and scorer, applied to the copied subset.
-    const cp = counts(copied, sensitivity);
-    return { sensitivity, ...all, ...{ copiedWronglyHidden: cp.wronglyHidden, copiedMissed: cp.missed }, wronglyHiddenByCause: byCause };
-  });
-  return {
-    rows,
+  const all = counts(included);
+  const byCause: Record<CollapseCause | 'unknown', number> = { fear: 0, hype: 0, noise: 0, unknown: 0 };
+  for (const p of included) {
+    if (p.row.label === 'collapse' || !p.classification) continue;
+    const r = decide(p.classification, { collapseThreshold: opts.threshold, highlightEnabled: true });
+    if (r.outcome === 'collapse') byCause[r.cause ?? 'unknown']++;
+  }
+  const report: CorrectionReport = {
+    threshold: opts.threshold,
+    ...all,
     keptTotal,
     lowQualityTotal,
     hiddenMeaningful: keptTotal >= MIN_PER_SIDE,
     missedMeaningful: lowQualityTotal >= MIN_PER_SIDE,
     copiedTotal: copied.length,
-    wronglyHiddenByCause: rows.find((r) => r.sensitivity === 'balanced')?.wronglyHiddenByCause ?? { fear: 0, hype: 0, noise: 0, unknown: 0 },
+    wronglyHiddenByCause: byCause,
   };
+  if (copied.length) {
+    const cp = counts(copied);
+    report.copiedWronglyHidden = cp.wronglyHidden;
+    report.copiedMissed = cp.missed;
+  }
+  return report;
 }
 
 /** Stored feedback (new and older entries) as correction inputs, keyed by content fingerprint. */
@@ -193,20 +193,20 @@ export interface Calibration {
  */
 export function suggestCalibration(
   included: Prediction[],
-  current: { sensitivity: Sensitivity; collapseThreshold?: number | null },
+  current: { threshold: number },
 ): Calibration | null {
   if (included.length === 0) return null;
   const kept = included.filter((p) => p.row.label !== 'collapse').length;
   const low = included.length - kept;
   const smallSample = kept < MIN_PER_SIDE || low < MIN_PER_SIDE;
 
-  const currentThreshold = thresholdsFor(current.sensitivity, current.collapseThreshold).quality;
+  const currentThreshold = current.threshold;
   const score = (threshold: number) => {
     let wronglyHidden = 0,
       missed = 0,
       caught = 0;
     for (const p of included) {
-      const o = p.classification ? decide(p.classification, { sensitivity: current.sensitivity, highlightEnabled: true, collapseThreshold: threshold }).outcome : 'keep';
+      const o = p.classification ? decide(p.classification, { collapseThreshold: threshold, highlightEnabled: true }).outcome : 'keep';
       if (p.row.label === 'collapse') o === 'collapse' ? caught++ : missed++;
       else if (o === 'collapse') wronglyHidden++;
     }
@@ -228,7 +228,7 @@ export function suggestCalibration(
   const after = score(best);
   return {
     threshold: best,
-    fearThreshold: thresholdsFor(current.sensitivity, best).fear,
+    fearThreshold: fearThreshold(best),
     currentThreshold,
     wronglyHidden: { before: before.wronglyHidden, after: after.wronglyHidden },
     missed: { before: before.missed, after: after.missed },

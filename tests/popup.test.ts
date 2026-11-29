@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadDataset } from '../eval/lib';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
 import { correctionReport, partitionCorrections, rowsToInputs } from '../src/corrections';
-import { COLLAPSE_CONFIDENCE, FEAR_CONFIDENCE } from '../src/policy';
 import { cls, fpFor, gem, noise, record } from './helpers';
 
 vi.mock('../src/scoring', async (importOriginal) => {
@@ -17,7 +16,7 @@ const html = readFileSync('public/popup.html', 'utf8');
 const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>')).replace(/<script[^>]*><\/script>/, '');
 
 const settings = {
-  enabled: true, mode: 'active', sensitivity: 'strict', highlight: true,
+  enabled: true, mode: 'active', highlight: true, collapseConfidence: 0.5,
   endpoint: 'https://opencode.ai/inference/go/systemone/v1', model: 'm', hasApiKey: true,
   concurrency: 3, timeoutMs: 30000, inputPricePerM: 1, outputPricePerM: 2,
 };
@@ -108,7 +107,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 // ------------------------------------------------------------------------------------------------
 
 describe('explicit collapse threshold', () => {
-  it('shows it as a percentage, saves it, and clears it when emptied', async () => {
+  it('shows it as a percentage, saves it, and falls back to the default when emptied', async () => {
     setup({ getSettings: () => ({ ...settings, collapseConfidence: 0.62 }) });
     await load();
     expect($('collapseThreshold').value).toBe('62');
@@ -122,7 +121,7 @@ describe('explicit collapse threshold', () => {
     $('collapseThreshold').value = '';
     $('save').click();
     await flush();
-    expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBeNull();
+    expect(sent.find((m) => m.type === 'saveSettings').patch.collapseConfidence).toBe(0.6);
   });
 });
 
@@ -214,7 +213,7 @@ describe('popup layout', () => {
     const kids = Array.from(document.querySelector('main')!.children).map((e) => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}`);
     expect(kids).toEqual(['section', 'details#llm', 'section#statsBox', 'details#corrBox', 'details#fbBox']);
     expect(all('input[name=mode]')).toHaveLength(2);
-    expect(all('input[name=sensitivity]')).toHaveLength(3);
+    expect(all('input[name=sensitivity]')).toHaveLength(0);
     expect(document.querySelector('select#mode, select#sensitivity')).toBeNull();
   });
 
@@ -240,7 +239,7 @@ describe('header and controls', () => {
   it('shows the current state in one status line', async () => {
     setup();
     await load();
-    expect($('statusLine').textContent).toBe('Filtering · Strict');
+    expect($('statusLine').textContent).toBe('Filtering · ≥50%');
     expect($('enabled').checked).toBe(true);
   });
 
@@ -258,28 +257,31 @@ describe('header and controls', () => {
     expect($('llm').open).toBe(true);
   });
 
-  it('checks the radios that match the settings, with help lines derived from the policy thresholds', async () => {
+  it('checks the radios that match the settings, with help lines derived from the threshold', async () => {
     setup();
     await load();
     expect(document.querySelector<HTMLInputElement>('input[name=mode][value=active]')!.checked).toBe(true);
-    expect(document.querySelector<HTMLInputElement>('input[name=sensitivity][value=strict]')!.checked).toBe(true);
+    expect(($('collapseThreshold') as HTMLInputElement).value).toBe('50');
     expect($('modeHelp').textContent).toBe('Collapses confident low-quality posts.');
-    expect($('sensHelp').textContent).toContain(`≥${Math.round(COLLAPSE_CONFIDENCE.strict * 100)}%`);
-    expect($('sensHelp').textContent).toContain(`fear ≥${Math.round(FEAR_CONFIDENCE.strict * 100)}%`);
+    expect($('sensHelp').textContent).toContain('≥50%');
+    expect($('sensHelp').textContent).toContain('fear ≥60%');
   });
 
-  it('saves mode and sensitivity from the segmented controls and updates status and help', async () => {
+  it('saves mode and the threshold, and updates status and help', async () => {
     setup();
     await load();
     await pick('mode', 'review');
     expect(sent.find((m) => m.type === 'saveSettings' && m.patch.mode === 'review')).toBeTruthy();
     expect($('modeHelp').textContent).toBe('Annotates posts. Nothing is hidden.');
-    expect($('statusLine').textContent).toBe('Reviewing · Strict');
+    expect($('statusLine').textContent).toBe('Reviewing · ≥50%');
 
-    await pick('sensitivity', 'relaxed');
-    expect(sent.find((m) => m.type === 'saveSettings' && m.patch.sensitivity === 'relaxed')).toBeTruthy();
-    expect($('sensHelp').textContent).toContain(`≥${Math.round(COLLAPSE_CONFIDENCE.relaxed * 100)}%`);
-    expect($('statusLine').textContent).toBe('Reviewing · Relaxed');
+    const input = ($('collapseThreshold') as HTMLInputElement);
+    input.value = '70';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+    expect(sent.find((m) => m.type === 'saveSettings' && m.patch.collapseConfidence === 0.7)).toBeTruthy();
+    expect($('sensHelp').textContent).toContain('≥70%');
+    expect($('statusLine').textContent).toBe('Reviewing · ≥70%');
   });
 
   it('saves the enabled and highlight switches', async () => {
@@ -457,7 +459,7 @@ describe('feedback list', () => {
     await load();
     expect($('fbCount').textContent).toBe('9');
     expect(all('#fbList li .text').map((e) => e.textContent)).not.toContain('bad');
-    expect(corrCells()).toEqual([['Relaxed', '2', '1'], ['Balanced', '2', '1'], ['Strict', '2', '1']]);
+    expect(corrCells()).toEqual([['≥50%', '3', '1']]);
   });
 
   it('says when feedback is full, and not before (S4)', async () => {
@@ -497,27 +499,14 @@ describe('feedback list', () => {
 });
 
 describe('your corrections', () => {
-  it('shows, per sensitivity, posts you kept that would be hidden and low-quality posts that would stay', async () => {
+  it('shows the threshold, the kept posts it would hide and the low-quality posts it would leave up', async () => {
     setup();
     await load();
-    expect($('corrCount').textContent).toBe('6 scored');
-    expect($('corrTarget').textContent).toBe(`Against m · prompt ${PROMPT_VERSION}`);
+    // Earlier-prompt rows for the same model are scored too; the other model and unclassified rows are not.
+    expect($('corrCount').textContent).toBe('7 scored');
+    expect($('corrTarget').textContent).toBe('Against m · includes earlier prompts');
     expect($('corrTable').hidden).toBe(false);
-    expect($('corrHidSub').textContent).toBe('of 3 kept');
-    expect($('corrMisSub').textContent).toBe('of 3 marked not interested');
-    expect(corrCells()).toEqual([
-      ['Relaxed', '2', '1'],
-      ['Balanced', '2', '1'],
-      ['Strict', '2', '1'],
-    ]);
-  });
-
-  it('marks the current sensitivity and moves the marker when it changes', async () => {
-    setup();
-    await load();
-    expect(all('#corrRows tr.current').map((tr) => tr.querySelector('th')!.textContent)).toEqual(['Strict']);
-    await pick('sensitivity', 'relaxed');
-    expect(all('#corrRows tr.current').map((tr) => tr.querySelector('th')!.textContent)).toEqual(['Relaxed']);
+    expect(corrCells()).toEqual([['≥50%', '3', '1']]);
   });
 
   it('says when there are too few corrections to mean anything, and greys those numbers', async () => {
@@ -526,7 +515,7 @@ describe('your corrections', () => {
     const notes = all('#corrNotes li').map((l) => l.textContent);
     const tooFew = notes.find((n) => n.includes('Table counts need'))!;
     expect(tooFew).toBeDefined();
-    expect(tooFew).toContain('3 marked interested, 3 marked not interested');
+    expect(tooFew).toContain('4 marked interested, 3 marked not interested');
     expect(all('#corrRows td').every((td) => td.classList.contains('weak'))).toBe(true);
   });
 
@@ -539,7 +528,7 @@ describe('your corrections', () => {
     const notes = all('#corrNotes li').map((l) => l.textContent);
     expect(notes.some((n) => n.includes('Table counts need'))).toBe(false);
     expect(notes.some((n) => n.includes('wrongly hidden'))).toBe(true);
-    expect(corrCells()).toEqual([['Relaxed', '1', '1'], ['Balanced', '1', '1'], ['Strict', '1', '1']]);
+    expect(corrCells()).toEqual([['≥50%', '1', '1']]);
     const [hidden, missed] = Array.from(all('#corrRows tr')[0]!.querySelectorAll('td'));
     expect(hidden!.classList.contains('bad')).toBe(true);
     expect(hidden!.classList.contains('weak')).toBe(false);
@@ -555,19 +544,18 @@ describe('your corrections', () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain('“missed”');
     expect(notes[0]).toContain('you have 0');
-    expect(corrCells()[0]).toEqual(['Relaxed', '0', '—']);
+    expect(corrCells()[0]).toEqual(['≥50%', '0', '—']);
   });
 
   it('lists what it does not score here, and why', async () => {
     setup();
     await load();
     expect($('corrLeftOut').hidden).toBe(false);
-    expect($('corrLeftOutSummary').textContent).toBe('Not scored in this table: no classification, other model, older prompt');
+    expect($('corrLeftOutSummary').textContent).toBe('Not scored in this table: no classification, other model');
     const items = all('#corrLeftOutList li');
-    expect(items.map((li) => li.querySelector('.pill')!.textContent)).toEqual(['no classification', 'other model', 'older prompt']);
-    expect(items.map((li) => li.querySelector('.text')!.textContent)).toEqual(['legacy post', 'other model post', 'old prompt post']);
+    expect(items.map((li) => li.querySelector('.pill')!.textContent)).toEqual(['no classification', 'other model']);
+    expect(items.map((li) => li.querySelector('.text')!.textContent)).toEqual(['legacy post', 'other model post']);
     expect(items[1]!.title).toContain(`other · prompt ${PROMPT_VERSION}`);
-    expect(items[2]!.title).toContain('m · prompt v0');
   });
 
   it('asks for a model when none is configured', async () => {
@@ -583,12 +571,12 @@ describe('your corrections', () => {
   it('explains an empty panel: no feedback at all, or only unusable feedback', async () => {
     setup({ listFeedback: () => ({}) });
     await load();
-    expect($('corrEmpty').textContent).toBe('No corrections yet. Mark posts in the feed to see how each sensitivity would have done.');
+    expect($('corrEmpty').textContent).toBe('No corrections yet. Mark posts in the feed to see what Signal would have done.');
     expect($('corrLeftOut').hidden).toBe(true);
 
     setup({ listFeedback: () => ({ g: FEEDBACK.g }) });
     await load();
-    expect($('corrEmpty').textContent).toBe('None of your corrections were classified by this model and prompt yet. New ones will be.');
+    expect($('corrEmpty').textContent).toBe('No corrections classified by this model yet. New ones will be.');
     expect($('corrLeftOutSummary').textContent).toBe('Not scored in this table: no classification');
   });
 
@@ -598,7 +586,7 @@ describe('your corrections', () => {
     $('model').value = 'other';
     $('save').click();
     await flush();
-    expect($('corrTarget').textContent).toBe(`Against other · prompt ${PROMPT_VERSION}`);
+    expect($('corrTarget').textContent).toBe('Against other · includes earlier prompts');
     expect($('corrCount').textContent).toBe('1 scored');
   });
 
@@ -606,7 +594,7 @@ describe('your corrections', () => {
     setup();
     await load();
     const scoring = await import('../src/scoring');
-    expect(vi.mocked(scoring.score).mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(vi.mocked(scoring.score).mock.calls.length).toBeGreaterThanOrEqual(1);
   });
 
   it('applies a fitted collapse threshold in one click', async () => {
@@ -637,9 +625,9 @@ describe('your corrections', () => {
     for (let i = 0; i < 10; i++) many[`c${i}`] = { verdict: 'collapse', at: i, sample: `c${i}`, classified: rec(noise(0.9), 'm', 'v3') };
     setup({ listFeedback: () => many });
     await load();
-    // The table only scores the current prompt, so it is empty; the fit spans prompts and says so.
-    expect($('corrEmpty').textContent).toContain('earlier prompts');
-    expect($('corrEmpty').textContent).toContain('threshold fit');
+    // Earlier-prompt rows are scored by the table too, so they are visible and the fit has the same evidence.
+    expect($('corrCount').textContent).toBe('20 scored');
+    expect($('corrTarget').textContent).toBe('Against m · includes earlier prompts');
     const btn = $('corrCalibrate') as HTMLButtonElement;
     expect(btn.hidden).toBe(false);
     btn.click();
@@ -694,10 +682,10 @@ describe('export', () => {
     const lines = await exportLines();
     const file = join(mkdtempSync(join(tmpdir(), 'signal-rt-')), 'signal-feedback.jsonl');
     writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
-    const { included, excluded } = partitionCorrections(rowsToInputs(loadDataset(file)), { model: 'm', promptVersion: PROMPT_VERSION });
-    const report = correctionReport(included);
-    expect(excluded).toHaveLength(3);
-    expect(report.rows.map((r) => [String(r.wronglyHidden), String(r.missed)])).toEqual(corrCells().map((c) => [c[1], c[2]]));
+    const { included, excluded } = partitionCorrections(rowsToInputs(loadDataset(file)), { model: 'm', promptVersion: PROMPT_VERSION }, { anyPrompt: true });
+    const report = correctionReport(included, { threshold: settings.collapseConfidence });
+    expect(excluded).toHaveLength(2);
+    expect([String(report.wronglyHidden), String(report.missed)]).toEqual([corrCells()[0]![1], corrCells()[0]![2]]);
   });
 });
 
@@ -752,19 +740,17 @@ describe('repeated templates (T11)', () => {
     expect($('stRepeats').parentElement.title).toBe('1.2k · Copied from a similar post · no model call · 1 stored');
   });
 
-  it('Your corrections: one line for corrections on copied verdicts, at the current sensitivity', async () => {
+  it('Your corrections: one line for corrections on copied verdicts', async () => {
     setup({ listFeedback: () => ({ ...structuredClone(FEEDBACK), x: copiedEntry('keep', noise(0.97)), y: copiedEntry('collapse', cls()), z: copiedEntry('keep', cls()) }) });
     await load();
     expect($('corrCopied').hidden).toBe(false);
-    expect($('corrCopied').textContent).toBe('On verdicts copied from a similar post: 1 wrongly hidden, 1 missed at Strict (3 corrections).');
-    await pick('sensitivity', 'relaxed');
-    expect($('corrCopied').textContent).toBe('On verdicts copied from a similar post: 1 wrongly hidden, 1 missed at Relaxed (3 corrections).');
+    expect($('corrCopied').textContent).toBe('On verdicts copied from a similar post: 1 wrongly hidden, 1 missed (3 corrections).');
   });
 
   it('says "1 correction" for one, and hides the line when none were copied', async () => {
     setup({ listFeedback: () => ({ ...structuredClone(FEEDBACK), x: copiedEntry('keep', cls()) }) });
     await load();
-    expect($('corrCopied').textContent).toBe('On verdicts copied from a similar post: 0 wrongly hidden, 0 missed at Strict (1 correction).');
+    expect($('corrCopied').textContent).toBe('On verdicts copied from a similar post: 0 wrongly hidden, 0 missed (1 correction).');
     setup();
     await load();
     expect($('corrCopied').hidden).toBe(true);
@@ -788,6 +774,6 @@ describe('repeated templates (T11)', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'signal-rt-')), 'signal-feedback.jsonl');
     writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
     const { included } = partitionCorrections(rowsToInputs(loadDataset(file)), { model: 'm', promptVersion: PROMPT_VERSION });
-    expect(correctionReport(included).copiedTotal).toBe(2);
+    expect(correctionReport(included, { threshold: settings.collapseConfidence }).copiedTotal).toBe(2);
   });
 });

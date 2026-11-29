@@ -57,12 +57,10 @@ export interface PostInput {
   linkDescription?: string;
 }
 
-export type Sensitivity = 'relaxed' | 'balanced' | 'strict';
 export type Mode = 'review' | 'active';
 export interface Settings {
   enabled: boolean;
   mode: Mode;
-  sensitivity: Sensitivity;
   highlight: boolean;
   endpoint: string;
   model: string;
@@ -74,8 +72,8 @@ export interface Settings {
   outputPricePerM: number | null;
   /** Recognise repeated templates: reuse a verdict for a long post that closely matches one the model judged. */
   repeats: boolean;
-  /** Overrides the sensitivity's collapse threshold (0.5–0.99). null = use the preset. */
-  collapseConfidence?: number | null;
+  /** Collapse when the model is at least this confident (0.50–0.99). The fear threshold sits 0.10 above it. */
+  collapseConfidence: number;
   /** When the popup last applied a fitted threshold (ms), so newer corrections can be counted. */
   calibratedAt?: number | null;
   /**

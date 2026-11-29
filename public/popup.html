@@ -35,12 +35,7 @@
         <p class="help" id="modeHelp"></p>
       </div>
       <div class="field">
-        <span class="field-label" id="sensLabel">Sensitivity</span>
-        <div class="segmented" role="radiogroup" aria-labelledby="sensLabel" id="sensitivity">
-          <label><input type="radio" name="sensitivity" value="relaxed"><span>Relaxed</span></label>
-          <label><input type="radio" name="sensitivity" value="balanced"><span>Balanced</span></label>
-          <label><input type="radio" name="sensitivity" value="strict"><span>Strict</span></label>
-        </div>
+        <label class="input">Collapse when confidence ≥ %<input id="collapseThreshold" type="number" min="50" max="99" step="1"></label>
         <p class="help" id="sensHelp"></p>
       </div>
       <label class="toggle-row">
@@ -73,9 +68,7 @@
             <label class="input">Timeout (s)<input id="timeoutS" type="number" min="5" max="120"></label>
             <label class="input">$ / 1M input<input id="inputPrice" type="number" min="0" step="any" placeholder="optional"></label>
             <label class="input">$ / 1M output<input id="outputPrice" type="number" min="0" step="any" placeholder="optional"></label>
-            <label class="input">Collapse at ≥ %<input id="collapseThreshold" type="number" min="50" max="99" step="1" placeholder="from sensitivity"></label>
           </div>
-          <p class="help">An explicit collapse threshold shifts both the quality and the fear threshold by the same amount from their presets. Leave it empty to use the presets. Lower it to see collapses on a feed with little obvious noise; every point you lower buys more hides and more mistakes.</p>
           <div class="fallback">
             <p class="field-label">Second provider, used only when the first says no credit or rejects the key</p>
             <label class="input">Endpoint<input id="backupEndpoint" type="url" spellcheck="false" placeholder="https://api.typesafe.ai/v1"></label>

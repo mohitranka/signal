@@ -17,7 +17,7 @@ const SETTLE_MS = 30;
 const ANCHOR = fpFor('anchor');
 const NOTE = 'Same template as a post judged earlier';
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
-  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/systemone/v1', model: 'm',
+  enabled: true, mode: 'active', highlight: true, collapseConfidence: 0.6, endpoint: 'https://x/systemone/v1', model: 'm',
   concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
 });
 

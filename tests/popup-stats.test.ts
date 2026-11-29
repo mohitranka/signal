@@ -12,7 +12,7 @@ const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) =
 const $ = (id: string) => document.getElementById(id) as any;
 
 const base = {
-  enabled: true, mode: 'review', sensitivity: 'balanced', highlight: true,
+  enabled: true, mode: 'review', highlight: true,
   endpoint: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini', hasApiKey: true,
   concurrency: 3, timeoutMs: 30000, inputPricePerM: 0.15, outputPricePerM: 0.6, repeats: true,
 };

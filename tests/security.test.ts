@@ -61,7 +61,7 @@ describe('S1: verdicts are validated', () => {
     const all: any = { x: { verdict: 'evil', at: 1, sample: 's', classified: record(noise()) }, y: { verdict: 'keep', at: 2, sample: 's', classified: record(cls()) } };
     const inputs = feedbackToInputs(all);
     expect(inputs.map((i) => i.id)).toEqual(['y']);
-    expect(() => correctionReport(partitionCorrections(inputs, { model: 'm', promptVersion: 'v1' }).included)).not.toThrow();
+    expect(() => correctionReport(partitionCorrections(inputs, { model: 'm', promptVersion: 'v1' }).included, { threshold: 0.6 })).not.toThrow();
   });
 });
 

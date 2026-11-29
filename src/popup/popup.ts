@@ -1,10 +1,10 @@
 import { PROMPT_VERSION } from '../classifier/prompt';
 import { MIN_PER_SIDE, correctionReport, feedbackToInputs, groupCorrections, partitionCorrections, suggestCalibration, type Excluded, type ExclusionReason } from '../corrections';
-import { thresholdsFor } from '../policy';
+import { fearThreshold } from '../policy';
 import type { Prediction } from '../scoring';
 import { MAX_FEEDBACK_ENTRIES, isVerdict } from '../shared/feedback';
 import { REPEAT_MIN_WORDS } from '../shared/similarity';
-import type { FeedbackEntry, Mode, PageStats, PopupMessage, PublicSettings, Sensitivity, Settings, Stats } from '../shared/types';
+import type { FeedbackEntry, Mode, PageStats, PopupMessage, PublicSettings, Settings, Stats } from '../shared/types';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const send = <T>(msg: PopupMessage): Promise<T> => chrome.runtime.sendMessage(msg);
@@ -17,18 +17,14 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className 
   return n;
 }
 
-const SENS_LABEL: Record<Sensitivity, string> = { relaxed: 'Relaxed', balanced: 'Balanced', strict: 'Strict' };
 const MODE_HELP: Record<Mode, string> = {
   review: 'Annotates posts. Nothing is hidden.',
   active: 'Collapses confident low-quality posts.',
 };
-/** Both thresholds in force, including an Advanced override (which shifts both by the same offset). */
+/** The thresholds in force: one collapse threshold, with fear a fixed offset above it. */
 function helpFor(s: PublicSettings): string {
-  const t = thresholdsFor(s.sensitivity, s.collapseConfidence);
-  const q = `≥${Math.round(t.quality * 100)}%`;
-  const f = `fear ≥${Math.round(t.fear * 100)}%`;
-  if (s.sensitivity === 'relaxed') return `Only the clearest noise · ${q} · ${f}`;
-  if (s.sensitivity === 'strict') return `More aggressive, more mistakes · ${q} · ${f}`;
+  const q = `≥${Math.round(s.collapseConfidence * 100)}%`;
+  const f = `fear ≥${Math.round(fearThreshold(s.collapseConfidence) * 100)}%`;
   return `Confident noise only · ${q} · ${f}`;
 }
 
@@ -57,14 +53,13 @@ function renderHeader(s: PublicSettings): void {
   else if (!s.model) {
     line.textContent = 'Set up a model to start';
     line.classList.add('warn');
-  } else line.textContent = `${s.mode === 'review' ? 'Reviewing' : 'Filtering'} · ${SENS_LABEL[s.sensitivity]}`;
+  } else line.textContent = `${s.mode === 'review' ? 'Reviewing' : 'Filtering'} · ≥${Math.round(s.collapseConfidence * 100)}%`;
 }
 
 function fill(s: PublicSettings): void {
   settings = s;
   $<HTMLInputElement>('enabled').checked = s.enabled;
   for (const r of radios('mode')) r.checked = r.value === s.mode;
-  for (const r of radios('sensitivity')) r.checked = r.value === s.sensitivity;
   $('modeHelp').textContent = MODE_HELP[s.mode];
   $('sensHelp').textContent = helpFor(s);
   $<HTMLInputElement>('highlight').checked = s.highlight;
@@ -136,7 +131,7 @@ async function saveLlm(): Promise<boolean> {
     backupEndpoint,
     backupModel: $<HTMLInputElement>('backupModel').value.trim(),
     backupApiKey: $<HTMLInputElement>('backupApiKey').value.trim(),
-    collapseConfidence: numOrNull('collapseThreshold') === null ? null : Number($<HTMLInputElement>('collapseThreshold').value) / 100,
+    collapseConfidence: Math.min(0.99, Math.max(0.5, (numOrNull('collapseThreshold') ?? 60) / 100)),
     concurrency: Number($<HTMLInputElement>('concurrency').value),
     timeoutMs: Number($<HTMLInputElement>('timeoutS').value) * 1000,
     ...prices,
@@ -358,9 +353,9 @@ function renderCorrections(): void {
     return showEmpty('Set up a model to compare your corrections against it.');
   }
 
-  const { included, excluded } = partitionCorrections(feedbackToInputs(feedback), { model, promptVersion: PROMPT_VERSION });
+  const { included, excluded } = partitionCorrections(feedbackToInputs(feedback), { model, promptVersion: PROMPT_VERSION }, { anyPrompt: true });
   target.hidden = false;
-  target.textContent = `Against ${model} · prompt ${PROMPT_VERSION}`;
+  target.textContent = `Against ${model} · includes earlier prompts`;
   $('corrCount').textContent = included.length ? `${included.length} scored` : '';
   renderLeftOut(excluded);
 
@@ -369,8 +364,8 @@ function renderCorrections(): void {
   const all = correctionsForModel(model);
   const keptAll = all.filter((p) => p.row.label !== 'collapse').length;
   const lowAll = all.length - keptAll;
-  const current = thresholdsFor(settings.sensitivity, settings.collapseConfidence);
-  const fitOpts = { sensitivity: settings.sensitivity, collapseThreshold: settings.collapseConfidence };
+  const current = { quality: settings.collapseConfidence, fear: fearThreshold(settings.collapseConfidence) };
+  const fitOpts = { threshold: settings.collapseConfidence };
   const suggestion = suggestCalibration(all, fitOpts);
   if (suggestion) {
     calibBtn.hidden = false;
@@ -419,17 +414,15 @@ function renderCorrections(): void {
 
   if (!included.length) {
     return showEmpty(
-      all.length
-        ? `None of your corrections were scored under prompt ${PROMPT_VERSION} yet. Corrections from earlier prompts are not in this table, but the threshold fit above still uses them.`
-        : Object.keys(feedback).length
-          ? 'None of your corrections were classified by this model and prompt yet. New ones will be.'
-          : 'No corrections yet. Mark posts in the feed to see how each sensitivity would have done.',
+      Object.keys(feedback).length
+        ? 'No corrections classified by this model yet. New ones will be.'
+        : 'No corrections yet. Mark posts in the feed to see what Signal would have done.',
     );
   }
 
   empty.hidden = true;
   table.hidden = false;
-  const r = correctionReport(included, { collapseThreshold: settings.collapseConfidence });
+  const r = correctionReport(included, { threshold: settings.collapseConfidence });
   $('corrHidSub').textContent = `of ${r.keptTotal} kept`;
   $('corrMisSub').textContent = `of ${r.lowQualityTotal} marked not interested`;
   const cell = (n: number, total: number, meaningful: boolean, redWhenAny: boolean) => {
@@ -439,32 +432,26 @@ function renderCorrections(): void {
     td.setAttribute('aria-label', `${n} of ${total}`);
     return td;
   };
-  $('corrRows').replaceChildren(
-    ...r.rows.map((row) => {
-      const tr = el('tr', '', row.sensitivity === settings!.sensitivity ? 'current' : '');
-      const th = el('th', SENS_LABEL[row.sensitivity]);
-      th.scope = 'row';
-      tr.append(th, cell(row.wronglyHidden, r.keptTotal, r.hiddenMeaningful, true), cell(row.missed, r.lowQualityTotal, r.missedMeaningful, false));
-      return tr;
-    }),
-  );
+  const tr = el('tr');
+  const th = el('th', `≥${Math.round(r.threshold * 100)}%`);
+  th.scope = 'row';
+  tr.append(th, cell(r.wronglyHidden, r.keptTotal, r.hiddenMeaningful, true), cell(r.missed, r.lowQualityTotal, r.missedMeaningful, false));
+  $('corrRows').replaceChildren(tr);
 
-  // Corrections on verdicts copied from a similar post, at the current sensitivity (same report, same score()).
+  // Corrections on verdicts copied from a similar post (same report, same score()).
   if (r.copiedTotal > 0) {
-    const row = r.rows.find((x) => x.sensitivity === settings!.sensitivity)!;
     copiedLine.replaceChildren(
       'On verdicts copied from a similar post: ',
-      el('b', String(row.copiedWronglyHidden ?? 0)),
+      el('b', String(r.copiedWronglyHidden ?? 0)),
       ' wrongly hidden, ',
-      el('b', String(row.copiedMissed ?? 0)),
-      ` missed at ${SENS_LABEL[row.sensitivity]} (${r.copiedTotal} correction${r.copiedTotal === 1 ? '' : 's'}).`,
+      el('b', String(r.copiedMissed ?? 0)),
+      ` missed (${r.copiedTotal} correction${r.copiedTotal === 1 ? '' : 's'}).`,
     );
     copiedLine.hidden = false;
   }
 
   const note = (t: string) => notes.append(el('li', t));
-  const cur = r.rows.find((x) => x.sensitivity === settings!.sensitivity)!;
-  const bc = cur.wronglyHiddenByCause;
+  const bc = r.wronglyHiddenByCause;
   const hiddenTotal = bc.fear + bc.hype + bc.noise + bc.unknown;
   if (hiddenTotal > 0) {
     const parts = [
@@ -473,10 +460,7 @@ function renderCorrections(): void {
       bc.noise ? `${bc.noise} quality` : '',
       bc.unknown ? `${bc.unknown} unattributed` : '',
     ].filter(Boolean);
-    note(`Of ${hiddenTotal} wrongly hidden at ${SENS_LABEL[cur.sensitivity]}: ${parts.join(', ')}.`);
-  }
-  if (excluded.some((x) => x.reason === 'different-prompt')) {
-    note(`The prompts changed in ${PROMPT_VERSION}. Earlier corrections are kept but not scored here; export them and re-classify to score them.`);
+    note(`Of ${hiddenTotal} wrongly hidden: ${parts.join(', ')}.`);
   }
   if (!r.hiddenMeaningful && !r.missedMeaningful) {
     note(`Table counts need ${MIN_PER_SIDE}+ of each side to be meaningful (you have ${r.keptTotal} marked interested, ${r.lowQualityTotal} marked not interested). This does not block the threshold fit above.`);
@@ -535,7 +519,10 @@ async function init(): Promise<void> {
     setTimeout(() => chrome.runtime.reload(), 500);
   });
   for (const r of radios('mode')) r.addEventListener('change', () => r.checked && void patch({ mode: r.value as Mode }));
-  for (const r of radios('sensitivity')) r.addEventListener('change', () => r.checked && void patch({ sensitivity: r.value as Sensitivity }));
+  $('collapseThreshold').addEventListener('change', () => {
+    const n = Number($<HTMLInputElement>('collapseThreshold').value);
+    if (Number.isFinite(n)) void patch({ collapseConfidence: Math.min(0.99, Math.max(0.5, n / 100)) });
+  });
   $('highlight').addEventListener('change', (e) => void patch({ highlight: (e.target as HTMLInputElement).checked }));
   $('preset').addEventListener('change', (e) => {
     const v = (e.target as HTMLSelectElement).value;
@@ -595,10 +582,7 @@ async function init(): Promise<void> {
   $('corrCalibrate').addEventListener('click', () => {
     if (!settings?.model) return;
     const all = correctionsForModel(settings.model);
-    const fit = suggestCalibration(all, {
-      sensitivity: settings.sensitivity,
-      collapseThreshold: settings.collapseConfidence,
-    });
+    const fit = suggestCalibration(all, { threshold: settings.collapseConfidence });
     if (!fit) return;
     const stamp = { calibratedAt: Date.now() };
     void patch(fit.changed ? { collapseConfidence: fit.threshold, ...stamp } : stamp);

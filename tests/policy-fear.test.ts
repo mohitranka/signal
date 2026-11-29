@@ -1,20 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { decide, thresholdsFor } from '../src/policy';
+import { decide, fearThreshold } from '../src/policy';
 import { cls, noise } from './helpers';
 
-const opts = { sensitivity: 'balanced' as const, highlightEnabled: true };
+const opts = { collapseThreshold: 0.6, highlightEnabled: true };
 
 /** A fear appeal strong enough to fire, with evidence/reasoning high enough that the substance veto would stop noise. */
 const fearful = (fear: number) => cls({ decision: 'keep', fear, signals: { evidence: 1, reasoning: 1, sensationalism: 0.1, engagement_bait: 0.1, originality: 0.9 } });
 
 describe('fear rule', () => {
-  it('fires at and above each sensitivity threshold, and not below', () => {
-    expect(decide(fearful(0.7), opts).outcome).toBe('collapse');
-    expect(decide(fearful(0.69), opts).outcome).toBe('keep');
-    expect(decide(fearful(0.8), { ...opts, sensitivity: 'relaxed' }).outcome).toBe('collapse');
-    expect(decide(fearful(0.79), { ...opts, sensitivity: 'relaxed' }).outcome).toBe('keep');
-    expect(decide(fearful(0.6), { ...opts, sensitivity: 'strict' }).outcome).toBe('collapse');
-    expect(decide(fearful(0.59), { ...opts, sensitivity: 'strict' }).outcome).toBe('keep');
+  it('fires at and above the fear threshold, and not below', () => {
+    expect(decide(fearful(fearThreshold(0.6)), opts).outcome).toBe('collapse');
+    expect(decide(fearful(fearThreshold(0.6) - 0.01), opts).outcome).toBe('keep');
+    expect(decide(fearful(fearThreshold(0.9)), { ...opts, collapseThreshold: 0.9 }).outcome).toBe('collapse');
   });
 
   it('never fires when the provider did not answer the question', () => {
@@ -48,20 +45,17 @@ describe('fear rule', () => {
   });
 });
 
-describe('thresholdsFor', () => {
-  it('returns the presets when no override is set', () => {
-    expect(thresholdsFor('balanced')).toEqual({ quality: 0.6, fear: 0.7 });
-    expect(thresholdsFor('relaxed', null)).toEqual({ quality: 0.7, fear: 0.8 });
-    expect(thresholdsFor('strict')).toEqual({ quality: 0.5, fear: 0.6 });
+describe('thresholds', () => {
+  it('puts the fear threshold a fixed offset above the collapse threshold, clamped to 0.99', () => {
+    expect(fearThreshold(0.5)).toBe(0.6);
+    expect(fearThreshold(0.6)).toBe(0.7);
+    expect(fearThreshold(0.93)).toBe(0.99);
+    expect(fearThreshold(0.95)).toBe(0.99);
   });
 
-  it('shifts BOTH axes by the same offset, so raising the override cannot leave fear firing at its preset', () => {
-    expect(thresholdsFor('balanced', 0.95)).toEqual({ quality: 0.95, fear: 0.99 });
-    expect(thresholdsFor('balanced', 0.5)).toEqual({ quality: 0.5, fear: 0.6 });
-  });
-
-  it('the override applies to the fear decision too', () => {
-    expect(decide(fearful(0.6), { ...opts, collapseThreshold: 0.5 }).outcome).toBe('collapse');
-    expect(decide(fearful(0.6), { ...opts, collapseThreshold: 0.9 }).outcome).toBe('keep');
+  it('the threshold controls both decisions', () => {
+    const candidate = cls({ decision: 'collapse', confidence: 0.55, fear: 0.55, signals: { originality: 0.1, evidence: 0.05, reasoning: 0.05, sensationalism: 0.5, engagement_bait: 0.5 } });
+    expect(decide(candidate, { ...opts, collapseThreshold: 0.5 }).outcome).toBe('collapse');
+    expect(decide(candidate, { ...opts, collapseThreshold: 0.6 }).outcome).toBe('keep');
   });
 });

@@ -94,9 +94,7 @@ describe('npm run eval -- --mode stored', () => {
     expect(out).toContain(`group model=m prompt=${PROMPT_VERSION}: 6 rows`);
     expect(out).toMatch(new RegExp(`group model=other prompt=${PROMPT_VERSION}: 1 rows?`));
     // Same numbers the popup shows (see tests/corrections.test.ts for the derivation).
-    expect(out).toContain('relaxed hidden 2/3 missed 1/3');
-    expect(out).toContain('balanced hidden 2/3 missed 1/3');
-    expect(out).toContain('strict hidden 2/3 missed 1/3');
+    expect(out).toContain('corrections at >=60%: hidden 2/3 missed 1/3');
     expect(out).toMatch(/too few to judge/i);
     expect(out).toContain('left out (no stored classification): 1');
     expect(out).toContain('user-g');
@@ -109,7 +107,7 @@ describe('npm run eval -- --mode stored', () => {
     const r = run('--file', write('copied.jsonl', [...exported, row('x', 'keep', copied(noise(0.97))), row('y', 'collapse', copied(cls()))]), '--mode', 'stored');
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(`group model=m prompt=${PROMPT_VERSION}: 8 rows`);
-    expect(r.stdout).toContain('copied from a similar post (2): relaxed hidden 1 missed 1 | balanced hidden 1 missed 1 | strict hidden 1 missed 1');
+    expect(r.stdout).toContain('copied from a similar post (2): hidden 1 missed 1');
   });
 
   it('prints no copied line when nothing was copied', () => {
@@ -145,6 +143,6 @@ describe('npm run eval -- --mode stored', () => {
   it('the keyword baseline still runs offline (regression guard)', () => {
     const r = run('--split', 'dev', '--mode', 'baseline');
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain('balanced');
+    expect(r.stdout).toContain('threshold');
   });
 });

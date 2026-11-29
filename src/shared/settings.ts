@@ -5,7 +5,6 @@ export const DEFAULT_SETTINGS: Settings = {
   enabled: true,
   // Review mode first: classify and annotate, but never hide anything until the user opts in.
   mode: 'review',
-  sensitivity: 'balanced',
   highlight: true,
   endpoint: 'https://opencode.ai/inference/go/systemone/v1',
   // Deliberately empty: choose one with the picker (or type it) after picking a provider.
@@ -16,7 +15,7 @@ export const DEFAULT_SETTINGS: Settings = {
   inputPricePerM: null,
   outputPricePerM: null,
   repeats: true,
-  collapseConfidence: null,
+  collapseConfidence: 0.6,
   calibratedAt: null,
   fearSupported: true,
   backupEndpoint: '',
@@ -27,9 +26,11 @@ export const DEFAULT_SETTINGS: Settings = {
 const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
 
-/** An explicit collapse threshold between 0.5 and 0.99, or null for "use the sensitivity". */
-const conf = (v: unknown): number | null =>
-  typeof v === 'number' && Number.isFinite(v) && v >= 0.5 && v <= 0.99 ? Math.round(v * 100) / 100 : null;
+/** A collapse threshold between 0.5 and 0.99, rounded, or the fallback. */
+const conf = (v: unknown, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0.5 && v <= 0.99 ? Math.round(v * 100) / 100 : fallback;
+/** The pre-single-threshold presets, for migrating stored settings. */
+const LEGACY_SENSITIVITY: Record<string, number> = { relaxed: 0.7, balanced: 0.6, strict: 0.5 };
 
 const price = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
@@ -48,7 +49,6 @@ export function normalizeSettings(raw: unknown): Settings {
   return {
     enabled: bool('enabled', d.enabled),
     mode: mode === 'active' || mode === 'review' ? mode : d.mode,
-    sensitivity: sens === 'relaxed' || sens === 'balanced' || sens === 'strict' ? sens : d.sensitivity,
     highlight: bool('highlight', d.highlight),
     endpoint: str('endpoint', d.endpoint).replace(/\/+$/, ''),
     model: str('model', d.model),
@@ -58,7 +58,7 @@ export function normalizeSettings(raw: unknown): Settings {
     inputPricePerM: price(r.inputPricePerM),
     outputPricePerM: price(r.outputPricePerM),
     repeats: bool('repeats', d.repeats),
-    collapseConfidence: conf(r.collapseConfidence),
+    collapseConfidence: conf(r.collapseConfidence, LEGACY_SENSITIVITY[String(sens)] ?? d.collapseConfidence),
     calibratedAt: stamp(r.calibratedAt),
     fearSupported: bool('fearSupported', d.fearSupported ?? true),
     backupEndpoint: str('backupEndpoint', d.backupEndpoint ?? '').replace(/\/+$/, ''),

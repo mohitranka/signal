@@ -54,9 +54,9 @@ describe('shared scoring module', () => {
   it('correctionReport() computes its numbers through score()', () => {
     const spy = vi.mocked(scoring.score);
     spy.mockClear();
-    correctionReport(partitionCorrections(items, target).included);
-    expect(spy).toHaveBeenCalledTimes(3);
-    expect(spy.mock.calls.map((c) => c[1]).sort()).toEqual(['balanced', 'relaxed', 'strict']);
+    correctionReport(partitionCorrections(items, target).included, { threshold: 0.6 });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![1]).toBe(0.6);
   });
 });
 
@@ -148,10 +148,10 @@ describe('calibration suggestion', () => {
 
   it('fits anyway with few marks, but flags the result as a small sample; null only with no marks', () => {
     const few = [...Array.from({ length: MIN_PER_SIDE - 1 }, (_, i) => pred(`k${i}`, 'keep', 0.7)), ...Array.from({ length: 10 }, (_, i) => pred(`c${i}`, 'collapse', 0.9))];
-    const s = suggestCalibration(few, { sensitivity: 'balanced' })!;
+    const s = suggestCalibration(few, { threshold: 0.6 })!;
     expect(s).not.toBeNull();
     expect(s.smallSample).toBe(true);
-    expect(suggestCalibration([], { sensitivity: 'balanced' })).toBeNull();
+    expect(suggestCalibration([], { threshold: 0.6 })).toBeNull();
   });
 
   it('raises the threshold when it is hiding posts the user rescued, and reports the trade', () => {
@@ -160,7 +160,7 @@ describe('calibration suggestion', () => {
       ...Array.from({ length: 10 }, (_, i) => pred(`k${i}`, 'keep', 0.75)),
       ...Array.from({ length: 10 }, (_, i) => pred(`c${i}`, 'collapse', 0.9)),
     ];
-    const s = suggestCalibration(included, { sensitivity: 'balanced' })!;
+    const s = suggestCalibration(included, { threshold: 0.6 })!;
     expect(s).not.toBeNull();
     expect(s.threshold).toBeGreaterThan(0.75);
     expect(s.wronglyHidden).toEqual({ before: 10, after: 0 });
@@ -174,7 +174,7 @@ describe('calibration suggestion', () => {
       ...Array.from({ length: 10 }, (_, i) => pred(`k${i}`, 'keep', 0.65)).map((p) => ({ ...p, classification: cls({ confidence: 0.65 }) })),
       ...Array.from({ length: 10 }, (_, i) => pred(`c${i}`, 'collapse', 0.9)),
     ];
-    const s = suggestCalibration(included, { sensitivity: 'balanced' })!;
+    const s = suggestCalibration(included, { threshold: 0.6 })!;
     expect(s.changed).toBe(false);
     expect(s.threshold).toBe(0.6);
     expect(s.wronglyHidden.before).toBe(0);
@@ -183,13 +183,9 @@ describe('calibration suggestion', () => {
 });
 
 describe('correctionReport', () => {
-  it('counts, per sensitivity, worth-keeping posts that would be collapsed and low-quality posts that would stay', () => {
-    const r = correctionReport(partitionCorrections(items, target).included);
-    expect(r.rows).toEqual([
-      { sensitivity: 'relaxed', wronglyHidden: 2, missed: 1, wronglyHiddenByCause: expect.any(Object) },
-      { sensitivity: 'balanced', wronglyHidden: 2, missed: 1, wronglyHiddenByCause: expect.any(Object) },
-      { sensitivity: 'strict', wronglyHidden: 2, missed: 1, wronglyHiddenByCause: expect.any(Object) },
-    ]);
+  it('counts worth-keeping posts that would be collapsed and low-quality posts that would stay', () => {
+    const r = correctionReport(partitionCorrections(items, target).included, { threshold: 0.6 });
+    expect(r).toMatchObject({ threshold: 0.6, wronglyHidden: 2, missed: 1 });
     expect(r.keptTotal).toBe(3);
     expect(r.lowQualityTotal).toBe(3);
   });
@@ -198,8 +194,9 @@ describe('correctionReport', () => {
     const r = correctionReport(partitionCorrections([
       { id: 'x', label: 'collapse', record: record(gem()) },
       { id: 'y', label: 'highlight', record: record(noise(0.99)) },
-    ], target).included);
-    expect(r.rows.every((row) => row.missed === 1 && row.wronglyHidden === 1)).toBe(true);
+    ], target).included, { threshold: 0.6 });
+    expect(r.missed).toBe(1);
+    expect(r.wronglyHidden).toBe(1);
     expect(r.keptTotal).toBe(1);
     expect(r.lowQualityTotal).toBe(1);
   });
@@ -210,16 +207,15 @@ describe('correctionReport', () => {
       correctionReport(partitionCorrections([
         ...Array.from({ length: keep }, (_, i): CorrectionInput => ({ id: `k${i}`, label: 'keep', record: record(cls()) })),
         ...Array.from({ length: low }, (_, i): CorrectionInput => ({ id: `l${i}`, label: 'collapse', record: record(noise(0.99)) })),
-      ], target).included);
+      ], target).included, { threshold: 0.6 });
     expect(make(9, 11)).toMatchObject({ hiddenMeaningful: false, missedMeaningful: true });
     expect(make(10, 10)).toMatchObject({ hiddenMeaningful: true, missedMeaningful: true });
     expect(make(11, 9)).toMatchObject({ hiddenMeaningful: true, missedMeaningful: false });
   });
 
   it('is all zeros, and not meaningful, with nothing to score', () => {
-    const r = correctionReport([]);
-    expect(r).toMatchObject({ keptTotal: 0, lowQualityTotal: 0, hiddenMeaningful: false, missedMeaningful: false });
-    expect(r.rows.map((x) => x.sensitivity)).toEqual(['relaxed', 'balanced', 'strict']);
+    const r = correctionReport([], { threshold: 0.6 });
+    expect(r).toMatchObject({ threshold: 0.6, wronglyHidden: 0, missed: 0, keptTotal: 0, lowQualityTotal: 0, hiddenMeaningful: false, missedMeaningful: false });
   });
 });
 
@@ -265,22 +261,17 @@ describe('corrections on copied verdicts are counted separately (T10)', () => {
     expect(byId.a!.copied ?? false).toBe(false);
   });
 
-  it('the report counts copied corrections per sensitivity; the totals still include them', () => {
-    const r = correctionReport(partitionCorrections(withCopied, target).included);
+  it('the report counts copied corrections separately; the totals still include them', () => {
+    const r = correctionReport(partitionCorrections(withCopied, target).included, { threshold: 0.6 });
     expect(r.copiedTotal).toBe(2);
-    expect(r.rows).toEqual([
-      { sensitivity: 'relaxed', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1, wronglyHiddenByCause: expect.any(Object) },
-      { sensitivity: 'balanced', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1, wronglyHiddenByCause: expect.any(Object) },
-      { sensitivity: 'strict', wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1, wronglyHiddenByCause: expect.any(Object) },
-    ]);
-    expect(r.keptTotal).toBe(4);
-    expect(r.lowQualityTotal).toBe(4);
+    expect(r).toMatchObject({ wronglyHidden: 3, missed: 2, copiedWronglyHidden: 1, copiedMissed: 1, keptTotal: 4, lowQualityTotal: 4 });
   });
 
-  it('without copied corrections: copiedTotal is 0 and the rows keep their previous shape', () => {
-    const r = correctionReport(partitionCorrections(items, target).included);
+  it('without copied corrections: copiedTotal is 0 and no copied fields are set', () => {
+    const r = correctionReport(partitionCorrections(items, target).included, { threshold: 0.6 });
     expect(r.copiedTotal).toBe(0);
-    for (const row of r.rows) expect(Object.keys(row).sort()).toEqual(['missed', 'sensitivity', 'wronglyHidden', 'wronglyHiddenByCause']);
+    expect(r.copiedWronglyHidden).toBeUndefined();
+    expect(r.copiedMissed).toBeUndefined();
   });
 
   it('feedbackToInputs keeps repeatOf; a malformed one counts as not copied', () => {

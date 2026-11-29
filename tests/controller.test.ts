@@ -9,7 +9,7 @@ import { gem, noise, cls } from './helpers';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
 
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
-  enabled: true, mode: 'active', sensitivity: 'balanced', highlight: true, endpoint: 'https://x/systemone/v1', model: 'm',
+  enabled: true, mode: 'active', highlight: true, collapseConfidence: 0.6, endpoint: 'https://x/systemone/v1', model: 'm',
   concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
 });
 
@@ -140,13 +140,13 @@ describe('active mode', () => {
     expect(document.querySelector('[data-signal="highlight"]')).toBeNull();
   });
 
-  it('sensitivity changes re-render without new LLM calls', async () => {
-    const h = harness({ sensitivity: 'relaxed' }, (t) => (t.includes('AI will destroy') ? noise(0.65) : cls()));
+  it('threshold changes re-render without new LLM calls', async () => {
+    const h = harness({ collapseConfidence: 0.7 }, (t) => (t.includes('AI will destroy') ? noise(0.65) : cls()));
     await h.controller.start();
     await settled();
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
     const calls = h.classifyCalls().length;
-    h.set({ sensitivity: 'strict' });
+    h.set({ collapseConfidence: 0.5 });
     await h.controller.onSettingsChanged();
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
     expect(h.classifyCalls().length).toBe(calls);
@@ -172,7 +172,7 @@ describe('review mode', () => {
 
   it('a post the model called low quality, but not confidently enough to act on, says so in the tooltip (F1)', async () => {
     // 0.58 is below the balanced collapse threshold (0.60), so the policy keeps the post.
-    const h = harness({ mode: 'review', sensitivity: 'balanced' }, (t) => (t.includes('AI will destroy') ? noise(0.58) : cls()));
+    const h = harness({ mode: 'review', collapseConfidence: 0.6 }, (t) => (t.includes('AI will destroy') ? noise(0.58) : cls()));
     await h.controller.start();
     await settled();
     const quiet = shadowRootOf(bars()[0]!)!.querySelector('.bar')!;
