@@ -558,11 +558,11 @@ describe('your corrections', () => {
     expect(corrCells()[0]).toEqual(['Relaxed', '0', '—']);
   });
 
-  it('lists what it left out, and why', async () => {
+  it('lists what it does not score here, and why', async () => {
     setup();
     await load();
     expect($('corrLeftOut').hidden).toBe(false);
-    expect($('corrLeftOutSummary').textContent).toBe('3 left out · 1 no classification, 1 other model, 1 older prompt');
+    expect($('corrLeftOutSummary').textContent).toBe('3 not scored in this table · 1 no classification, 1 other model, 1 older prompt');
     const items = all('#corrLeftOutList li');
     expect(items.map((li) => li.querySelector('.pill')!.textContent)).toEqual(['no classification', 'other model', 'older prompt']);
     expect(items.map((li) => li.querySelector('.text')!.textContent)).toEqual(['legacy post', 'other model post', 'old prompt post']);
@@ -589,7 +589,7 @@ describe('your corrections', () => {
     setup({ listFeedback: () => ({ g: FEEDBACK.g }) });
     await load();
     expect($('corrEmpty').textContent).toBe('None of your corrections were classified by this model and prompt yet. New ones will be.');
-    expect($('corrLeftOutSummary').textContent).toBe('1 left out · 1 no classification');
+    expect($('corrLeftOutSummary').textContent).toBe('1 not scored in this table · 1 no classification');
   });
 
   it('re-scores against a newly saved model', async () => {
@@ -625,7 +625,11 @@ describe('your corrections', () => {
     await flush();
     const save = sent.find((m) => m.type === 'saveSettings');
     expect(save.patch.collapseConfidence).toBeGreaterThan(0.75);
+    // The applied fit remembers when and on how many corrections it ran, so the panel can count newer ones.
+    expect(save.patch.calibratedAt).toBeGreaterThan(0);
+    expect(save.patch.calibratedFrom).toBe(20);
     expect($('corrCalibration').textContent).toContain('In force');
+    expect($('corrCalibration').textContent).toContain('No corrections since the last fit');
   });
 
   it('offers the threshold fit when every correction comes from an earlier prompt', async () => {

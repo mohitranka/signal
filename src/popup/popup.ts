@@ -309,7 +309,7 @@ function renderLeftOut(excluded: Excluded[]): void {
   if (!excluded.length) return;
   const count = (r: ExclusionReason) => excluded.filter((x) => x.reason === r).length;
   const parts = REASON_ORDER.filter((r) => count(r) > 0).map((r) => `${count(r)} ${REASON_LABEL[r]}`);
-  $('corrLeftOutSummary').textContent = `${excluded.length} left out · ${parts.join(', ')}`;
+  $('corrLeftOutSummary').textContent = `${excluded.length} not scored in this table · ${parts.join(', ')}`;
   const at = (x: Excluded) => Number(feedback[x.id]?.at) || 0;
   const sorted = [...excluded].sort((a, b) => REASON_ORDER.indexOf(a.reason) - REASON_ORDER.indexOf(b.reason) || at(b) - at(a));
   $('corrLeftOutList').replaceChildren(
@@ -375,9 +375,12 @@ function renderCorrections(): void {
   if (suggestion) {
     calibBtn.hidden = false;
     const pct = Math.round(suggestion.threshold * 100);
-    // One click applies: a preview step was too easy to mistake for a no-op, and the change is reversible.
-    calibBtn.disabled = !suggestion.changed;
-    calibBtn.textContent = suggestion.changed ? `Apply ≥${pct}% from my ${all.length} corrections` : `Already fits: ≥${pct}%`;
+    // One click applies: a preview step was too easy to mistake for a no-op, and the change is reversible. When the
+    // threshold already matches, the click records the fit as applied so newer corrections can be counted.
+    calibBtn.disabled = false;
+    calibBtn.textContent = suggestion.changed
+      ? `Apply ≥${pct}% from my ${all.length} corrections`
+      : `Already fits: ≥${pct}% · mark applied`;
     const q = Math.round(current.quality * 100);
     const f = Math.round(current.fear * 100);
     const inForce =
@@ -387,8 +390,18 @@ function renderCorrections(): void {
     const effect = suggestion.changed
       ? ` Applying would change wrongly hidden ${suggestion.wronglyHidden.before} → ${suggestion.wronglyHidden.after}, caught ${suggestion.caught.before} → ${suggestion.caught.after}, missed ${suggestion.missed.before} → ${suggestion.missed.after}; fear would move to ≥${Math.round(suggestion.fearThreshold * 100)}%.`
       : '';
+    // Corrections added since the last fit are the ones that could change it; the rest are already its evidence.
+    let pending = '';
+    const calibratedAt = settings.calibratedAt;
+    if (calibratedAt) {
+      const newer = all.filter((p) => (feedback[p.row.id]?.at ?? 0) > calibratedAt).length;
+      pending =
+        newer === 0
+          ? ` No corrections since the last fit (${settings.calibratedFrom ?? 0} used then).`
+          : ` ${newer} correction${newer === 1 ? '' : 's'} newer than the last fit, which used ${settings.calibratedFrom ?? 0}.`;
+    }
     calibText.hidden = false;
-    calibText.textContent = inForce + effect;
+    calibText.textContent = inForce + effect + pending;
   } else {
     if (all.length) {
       // Say why it is unavailable rather than hiding the feature silently.
@@ -574,12 +587,14 @@ async function init(): Promise<void> {
 
   $('corrCalibrate').addEventListener('click', () => {
     if (!settings?.model) return;
-    const fit = suggestCalibration(correctionsForModel(settings.model), {
+    const all = correctionsForModel(settings.model);
+    const fit = suggestCalibration(all, {
       sensitivity: settings.sensitivity,
       collapseThreshold: settings.collapseConfidence,
     });
-    if (!fit?.changed) return;
-    void patch({ collapseConfidence: fit.threshold });
+    if (!fit) return;
+    const stamp = { calibratedAt: Date.now(), calibratedFrom: all.length };
+    void patch(fit.changed ? { collapseConfidence: fit.threshold, ...stamp } : stamp);
   });
 
   await Promise.all([refreshStats(), refreshFeedback()]);

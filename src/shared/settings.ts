@@ -17,6 +17,8 @@ export const DEFAULT_SETTINGS: Settings = {
   outputPricePerM: null,
   repeats: true,
   collapseConfidence: null,
+  calibratedAt: null,
+  calibratedFrom: null,
   fearSupported: true,
   backupEndpoint: '',
   backupModel: '',
@@ -32,6 +34,9 @@ const conf = (v: unknown): number | null =>
 
 const price = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+/** A positive timestamp, or null. */
+const stamp = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
 
 /** Coerce untrusted/stale stored data into a valid Settings object. */
 export function normalizeSettings(raw: unknown): Settings {
@@ -55,6 +60,8 @@ export function normalizeSettings(raw: unknown): Settings {
     outputPricePerM: price(r.outputPricePerM),
     repeats: bool('repeats', d.repeats),
     collapseConfidence: conf(r.collapseConfidence),
+    calibratedAt: stamp(r.calibratedAt),
+    calibratedFrom: stamp(r.calibratedFrom),
     fearSupported: bool('fearSupported', d.fearSupported ?? true),
     backupEndpoint: str('backupEndpoint', d.backupEndpoint ?? '').replace(/\/+$/, ''),
     backupModel: str('backupModel', d.backupModel ?? ''),

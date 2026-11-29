@@ -76,6 +76,9 @@ export interface Settings {
   repeats: boolean;
   /** Overrides the sensitivity's collapse threshold (0.5–0.99). null = use the preset. */
   collapseConfidence?: number | null;
+  /** When the popup last applied a fitted threshold (ms), and how many corrections that fit used. */
+  calibratedAt?: number | null;
+  calibratedFrom?: number | null;
   /**
    * Whether the configured provider answers the fear question. false = the question is omitted and the rule is inert.
    * Written by Test connection; true until proven otherwise.
