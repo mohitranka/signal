@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Signal",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "Keep the insight. Lose the noise. A personal LinkedIn feed filter using your own LLM API key.",
   "minimum_chrome_version": "116",
   "permissions": [

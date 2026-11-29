@@ -84,7 +84,7 @@ export interface Metrics {
   fearRows: number;
 }
 
-export function score(preds: Prediction[], sensitivity: Sensitivity, highlightEnabled = true): Metrics {
+export function score(preds: Prediction[], sensitivity: Sensitivity, highlightEnabled = true, collapseThreshold?: number | null): Metrics {
   const confusion = {
     collapse: { collapse: 0, keep: 0, highlight: 0 },
     keep: { collapse: 0, keep: 0, highlight: 0 },
@@ -105,7 +105,7 @@ export function score(preds: Prediction[], sensitivity: Sensitivity, highlightEn
   for (const p of preds) {
     let outcome: Decision = 'keep';
     let cause: CollapseCause | undefined;
-    const r = p.classification ? decide(p.classification, { sensitivity, highlightEnabled }) : null;
+    const r = p.classification ? decide(p.classification, { sensitivity, highlightEnabled, collapseThreshold }) : null;
     if (r) {
       outcome = r.outcome;
       cause = r.outcome === 'collapse' ? r.cause : undefined;
@@ -133,7 +133,7 @@ export function score(preds: Prediction[], sensitivity: Sensitivity, highlightEn
   let hlLenient = 0;
   for (const p of preds) {
     if (!p.classification) continue;
-    const o = decide(p.classification, { sensitivity, highlightEnabled }).outcome;
+    const o = decide(p.classification, { sensitivity, highlightEnabled, collapseThreshold }).outcome;
     if (o === 'highlight' && (p.row.label === 'highlight' || p.row.also_ok?.includes('highlight'))) hlLenient++;
   }
 

@@ -382,7 +382,7 @@ function renderCorrections(): void {
         `caught ${calibration.caught.before} → ${calibration.caught.after}, missed ${calibration.missed.before} → ${calibration.missed.after}. ` +
         `The fear threshold would move with it, to ≥${Math.round(calibration.fearThreshold * 100)}%.`;
     } else {
-      calibBtn.textContent = 'Suggest a threshold from my corrections';
+      calibBtn.textContent = `Suggest a threshold (fits ≥${Math.round(suggestion.threshold * 100)}% now)`;
     }
   } else {
     calibration = null;
@@ -398,7 +398,7 @@ function renderCorrections(): void {
 
   empty.hidden = true;
   table.hidden = false;
-  const r = correctionReport(included);
+  const r = correctionReport(included, { collapseThreshold: settings.collapseConfidence });
   $('corrHidSub').textContent = `of ${r.keptTotal} kept`;
   $('corrMisSub').textContent = `of ${r.lowQualityTotal} marked not interested`;
   const cell = (n: number, total: number, meaningful: boolean, redWhenAny: boolean) => {
@@ -432,6 +432,9 @@ function renderCorrections(): void {
   }
 
   const note = (t: string) => notes.append(el('li', t));
+  if (settings.collapseConfidence != null) {
+    note(`The Advanced threshold (≥${Math.round(settings.collapseConfidence * 100)}%) is in force for quality, so the sensitivity rows share it; fear still follows its own preset plus the same offset.`);
+  }
   const cur = r.rows.find((x) => x.sensitivity === settings!.sensitivity)!;
   const bc = cur.wronglyHiddenByCause;
   const hiddenTotal = bc.fear + bc.hype + bc.noise + bc.unknown;

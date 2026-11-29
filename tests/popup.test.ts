@@ -618,6 +618,8 @@ describe('your corrections', () => {
 
     const btn = $('corrCalibrate') as HTMLButtonElement;
     expect(btn.hidden).toBe(false);
+    // The number is computed from the marks (this fixture fits 0.76), not a constant.
+    expect(btn.textContent).toContain('76%');
     btn.click();
     await flush();
     // First click only previews: no settings write, but the trade is shown.

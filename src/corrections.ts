@@ -106,7 +106,7 @@ export interface CorrectionReport {
   wronglyHiddenByCause: Record<CollapseCause | 'unknown', number>;
 }
 
-export function correctionReport(included: Prediction[]): CorrectionReport {
+export function correctionReport(included: Prediction[], opts: { collapseThreshold?: number | null } = {}): CorrectionReport {
   let keptTotal = 0;
   let lowQualityTotal = 0;
   for (const p of included) {
@@ -115,7 +115,7 @@ export function correctionReport(included: Prediction[]): CorrectionReport {
   }
   const copied = included.filter((p) => p.copied);
   const counts = (preds: Prediction[], sensitivity: Sensitivity) => {
-    const c = score(preds, sensitivity).confusion;
+    const c = score(preds, sensitivity, true, opts.collapseThreshold).confusion;
     return { wronglyHidden: c.keep.collapse + c.highlight.collapse, missed: c.collapse.keep + c.collapse.highlight };
   };
   const rows = SENSITIVITIES.map((sensitivity): SensitivityRow => {
@@ -123,7 +123,7 @@ export function correctionReport(included: Prediction[]): CorrectionReport {
     const byCause: Record<CollapseCause | 'unknown', number> = { fear: 0, hype: 0, noise: 0, unknown: 0 };
     for (const p of included) {
       if (p.row.label === 'collapse' || !p.classification) continue;
-      const r = decide(p.classification, { sensitivity, highlightEnabled: true });
+      const r = decide(p.classification, { sensitivity, highlightEnabled: true, collapseThreshold: opts.collapseThreshold });
       if (r.outcome === 'collapse') byCause[r.cause ?? 'unknown']++;
     }
     if (!copied.length) return { sensitivity, ...all, wronglyHiddenByCause: byCause };
