@@ -10,7 +10,8 @@ import { PROMPT_VERSION } from '../src/classifier/prompt';
 
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   enabled: true, mode: 'active', highlight: true, collapseConfidence: 0.6, endpoint: 'https://x/systemone/v1', model: 'm',
-  concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
+  concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true,
+  hidePromoted: true, hideSuggested: true, hideCareerCards: true, ...over,
 });
 
 const POSTS = {
@@ -545,6 +546,55 @@ describe('suggestion modules in the feed', () => {
 
     h.controller.stop();
     expect(jobs.hasAttribute('data-signal-hidden')).toBe(false);
+  });
+});
+
+describe('deterministic hides as switches', () => {
+  it('sends an advert to the model when the promoted rule is off', async () => {
+    document.body.innerHTML = feed(classicPost('ad', POSTS.plain, promotedExtra));
+    const h = harness({ hidePromoted: false });
+    await h.controller.start();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
+    expect(h.classifyCalls()).toHaveLength(1);
+    expect(barText()).not.toContain('Promoted');
+  });
+
+  it('leaves a suggestion module in place when its rule is off, and hides it again when switched back on', async () => {
+    document.body.innerHTML = feed(jobsBlock(), classicPost('1', POSTS.plain));
+    const h = harness({ hideSuggested: false });
+    await h.controller.start();
+    await settled();
+    const jobs = document.querySelector<HTMLElement>('[componentkey="jobs-module"]')!;
+    expect(jobs.hasAttribute('data-signal-hidden')).toBe(false);
+
+    h.set({ hideSuggested: true });
+    await h.controller.onSettingsChanged();
+    expect(jobs.hasAttribute('data-signal-hidden')).toBe(true);
+  });
+
+  it('re-decides an already hidden advert when the rule is switched off', async () => {
+    document.body.innerHTML = feed(classicPost('ad', POSTS.plain, promotedExtra));
+    const h = harness({ mode: 'active' });
+    await h.controller.start();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(h.classifyCalls()).toHaveLength(0);
+
+    h.set({ hidePromoted: false });
+    await h.controller.onSettingsChanged();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
+    expect(h.classifyCalls()).toHaveLength(1);
+  });
+
+  it('sends a new-position card to the model when that rule is off', async () => {
+    document.body.innerHTML = feed(classicPost('career', POSTS.plain, careerAnnouncementExtra));
+    const h = harness({ hideCareerCards: false });
+    await h.controller.start();
+    await settled();
+    expect(h.classifyCalls()).toHaveLength(1);
+    expect(barText()).not.toContain('Starting a new position');
   });
 });
 

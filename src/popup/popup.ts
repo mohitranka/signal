@@ -66,6 +66,9 @@ function renderFiltering(s: PublicSettings): void {
   $<HTMLInputElement>('highlight').checked = s.highlight;
   $<HTMLInputElement>('collapseThreshold').value = s.collapseConfidence == null ? '' : String(Math.round(s.collapseConfidence * 100));
   $<HTMLInputElement>('repeats').checked = s.repeats === true;
+  $<HTMLInputElement>('hidePromoted').checked = s.hidePromoted !== false;
+  $<HTMLInputElement>('hideSuggested').checked = s.hideSuggested !== false;
+  $<HTMLInputElement>('hideCareerCards').checked = s.hideCareerCards !== false;
   renderHeader(s);
 }
 
@@ -528,6 +531,9 @@ async function init(): Promise<void> {
     if (Number.isFinite(n)) void patch({ collapseConfidence: Math.min(0.99, Math.max(0.5, n / 100)) });
   });
   $('highlight').addEventListener('change', (e) => void patch({ highlight: (e.target as HTMLInputElement).checked }));
+  for (const id of ['hidePromoted', 'hideSuggested', 'hideCareerCards'] as const) {
+    $(id).addEventListener('change', (e) => void patch({ [id]: (e.target as HTMLInputElement).checked }));
+  }
   $('preset').addEventListener('change', (e) => {
     const v = (e.target as HTMLSelectElement).value;
     if (v) $<HTMLInputElement>('endpoint').value = v;

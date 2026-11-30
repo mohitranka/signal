@@ -130,6 +130,7 @@ export class FeedController {
   async onSettingsChanged(): Promise<void> {
     const before = this.llmKey;
     const wasRunning = this.running;
+    const hidesBefore = this.hideSwitches();
     await this.refreshState();
     if (!this.settings?.enabled) {
       if (wasRunning) this.stop();
@@ -148,8 +149,22 @@ export class FeedController {
         }
       }
     }
+    // Switching a deterministic rule on or off re-decides every post that rule settled, in either direction.
+    const hidesAfter = this.hideSwitches();
+    if (hidesBefore && hidesAfter && hidesBefore !== hidesAfter) {
+      for (const [el, st] of this.posts) {
+        if (st.promoted || st.careerAnnouncement || st.status === 'skipped') this.resetState(el, st, { samePost: true });
+      }
+      this.hideRecommended();
+    }
     this.renderAll();
     this.retryPending();
+  }
+
+  /** The three deterministic switches, as one comparable string; empty before settings have ever loaded. */
+  private hideSwitches(): string {
+    const s = this.settings;
+    return s ? `${s.hidePromoted}/${s.hideSuggested}/${s.hideCareerCards}` : '';
   }
 
   pageStats(): PageStats {
@@ -314,9 +329,10 @@ export class FeedController {
     this.d.presenter.prune();
   }
 
-  /** Hide suggestion modules, and un-hide any that LinkedIn has replaced or removed. */
+  /** Hide suggestion modules, and un-hide any that LinkedIn has replaced or removed or whose rule is now off. */
   private hideRecommended(): void {
-    const found = new Set(this.d.adapter.findRecommended(this.d.doc));
+    const hide = this.settings?.hideSuggested !== false;
+    const found = new Set(hide ? this.d.adapter.findRecommended(this.d.doc) : []);
     for (const el of this.hiddenModules) {
       if (found.has(el)) continue;
       el.removeAttribute(ATTR_HIDDEN);
@@ -367,22 +383,23 @@ export class FeedController {
 
   private async process(el: HTMLElement): Promise<void> {
     const st = this.posts.get(el);
-    if (!st || st.status !== 'new' || !this.running) return;
+    if (!st || st.status !== 'new' || !this.running || !this.settings) return;
+    // Native cards bypass the model in both modes when their rule is on; Show post keeps them reversible. With the
+    // rule switched off they fall through to normal extraction and classification.
+    if (this.settings.hidePromoted && this.d.adapter.isPromoted(el)) {
+      st.promoted = true;
+      st.status = 'done';
+      this.render(el);
+      return;
+    }
+    if (this.settings.hideCareerCards && this.d.adapter.isCareerAnnouncement(el)) {
+      st.careerAnnouncement = true;
+      st.status = 'done';
+      this.render(el);
+      return;
+    }
     const extracted = this.d.adapter.extract(el);
     if (!extracted) {
-      // Native cards bypass the model in both modes; Show post keeps them reversible.
-      if (this.d.adapter.isPromoted(el)) {
-        st.promoted = true;
-        st.status = 'done';
-        this.render(el);
-        return;
-      }
-      if (this.d.adapter.isCareerAnnouncement(el)) {
-        st.careerAnnouncement = true;
-        st.status = 'done';
-        this.render(el);
-        return;
-      }
       st.status = 'skipped';
       return;
     }

@@ -46,16 +46,19 @@ describe('linkedin adapter', () => {
     expect(input.linkDescription).toBe('A long read');
   });
 
-  it('skips promoted posts and posts with too little text', () => {
+  it('recognises promoted posts and still extracts their text, for when that rule is switched off', () => {
     const posts = mount(feed(classicPost('5', 'A sponsored post with a perfectly long body of text.', promotedExtra), classicPost('6', 'Congrats!')));
-    expect(posts.map((p) => linkedinAdapter.extract(p))).toEqual([null, null]);
+    expect(linkedinAdapter.isPromoted(posts[0]!)).toBe(true);
+    expect(linkedinAdapter.extract(posts[0]!)?.input.text).toBe('A sponsored post with a perfectly long body of text.');
+    expect(linkedinAdapter.extract(posts[1]!)).toBeNull(); // too little text is extraction's own limit
   });
 
   it('recognises the native career card, including the linked caption seen in search', () => {
     for (const extra of [careerAnnouncementExtra, careerAnnouncementExtra.replace('<p>Starting a new position</p>', '<a href="/feed/update/x/"><p>Starting a new position</p></a>')]) {
       const [post] = mount(feed(sduiPost('career', 'I am happy to share news about my new role.', extra)));
       expect(linkedinAdapter.isCareerAnnouncement(post!)).toBe(true);
-      expect(linkedinAdapter.extract(post!)).toBeNull();
+      // Whether that hides the card is the controller's decision, so its text is still extractable.
+      expect(linkedinAdapter.extract(post!)?.input.text).toBe('I am happy to share news about my new role.');
     }
   });
 

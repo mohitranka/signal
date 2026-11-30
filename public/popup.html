@@ -45,6 +45,23 @@
       </label>
     </section>
 
+    <section class="card" id="hidesBox" aria-label="Automatic hides">
+      <div class="card-head"><h2>Automatic hides</h2></div>
+      <p class="help">Rules that read LinkedIn's own markup, with no model call. Switch one off and those posts go to the model like any other.</p>
+      <label class="toggle-row">
+        <span>Promoted posts</span>
+        <span class="switch small"><input type="checkbox" id="hidePromoted" role="switch"><span class="track" aria-hidden="true"></span></span>
+      </label>
+      <label class="toggle-row">
+        <span>Suggested modules</span>
+        <span class="switch small"><input type="checkbox" id="hideSuggested" role="switch"><span class="track" aria-hidden="true"></span></span>
+      </label>
+      <label class="toggle-row">
+        <span>New-position cards</span>
+        <span class="switch small"><input type="checkbox" id="hideCareerCards" role="switch"><span class="track" aria-hidden="true"></span></span>
+      </label>
+    </section>
+
     <details class="card" id="llm">
       <summary><span class="title">Model</span><span class="chip" id="llmChip"></span></summary>
       <div class="body">

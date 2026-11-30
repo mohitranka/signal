@@ -74,6 +74,16 @@ export interface Settings {
   outputPricePerM: number | null;
   /** Recognise repeated templates: reuse a verdict for a long post that closely matches one the model judged. */
   repeats: boolean;
+  /**
+   * Deterministic hides: rules that act on LinkedIn's own markup, with no model call. Each is switchable on its own,
+   * because "usually an advert" is a claim the reader may not accept; switching one off sends those posts through the
+   * normal model path instead of hiding them.
+   */
+  hidePromoted: boolean;
+  /** Feed modules ("Recommended for you", "Jobs recommended for you"): no post body, so off means they simply stay. */
+  hideSuggested: boolean;
+  /** Native "Starting a new position" celebration cards. */
+  hideCareerCards: boolean;
   /** Collapse when the model is at least this confident (0.50–0.99). The fear threshold sits 0.10 above it. */
   collapseConfidence: number;
   /** When the popup last applied a fitted threshold (ms), so newer corrections can be counted. */

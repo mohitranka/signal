@@ -211,7 +211,7 @@ describe('popup layout', () => {
     setup();
     await load();
     const kids = Array.from(document.querySelector('main')!.children).map((e) => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}`);
-    expect(kids).toEqual(['section', 'details#llm', 'section#statsBox', 'details#corrBox', 'details#fbBox']);
+    expect(kids).toEqual(['section', 'section#hidesBox', 'details#llm', 'section#statsBox', 'details#corrBox', 'details#fbBox']);
     expect(all('input[name=mode]')).toHaveLength(2);
     expect(all('input[name=sensitivity]')).toHaveLength(0);
     expect(document.querySelector('select#mode, select#sensitivity')).toBeNull();
@@ -293,6 +293,30 @@ describe('header and controls', () => {
       await flush();
       expect(sent.some((m) => m.type === 'saveSettings' && m.patch[id] === false)).toBe(true);
     }
+  });
+
+  it('has one switch per deterministic hide, in their own section, reflecting and saving the setting', async () => {
+    setup();
+    await load();
+    for (const id of ['hidePromoted', 'hideSuggested', 'hideCareerCards']) {
+      expect($(id).getAttribute('role')).toBe('switch');
+      expect($(id).closest('#hidesBox')).not.toBeNull();
+      expect($(id).checked).toBe(true); // absent from stored settings means on
+    }
+    expect($('hidesBox').textContent).toContain('Promoted posts');
+    expect($('hidesBox').textContent).toContain('Suggested modules');
+    expect($('hidesBox').textContent).toContain('New-position cards');
+
+    for (const id of ['hidePromoted', 'hideSuggested', 'hideCareerCards']) {
+      $(id).checked = false;
+      $(id).dispatchEvent(new Event('change'));
+      await flush();
+      expect(sent.some((m) => m.type === 'saveSettings' && m.patch[id] === false)).toBe(true);
+    }
+
+    setup({ getSettings: () => ({ ...settings, hidePromoted: false, hideSuggested: true, hideCareerCards: false }) });
+    await load();
+    expect([$('hidePromoted').checked, $('hideSuggested').checked, $('hideCareerCards').checked]).toEqual([false, true, false]);
   });
 
   it('never overwrites unsaved model fields when a filtering switch is saved', async () => {

@@ -84,6 +84,13 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.mode).toBe('review');
     expect(DEFAULT_SETTINGS.model).toBe('');
   });
+  it('runs every deterministic hide by default, and honours a stored switch in either state', () => {
+    expect([DEFAULT_SETTINGS.hidePromoted, DEFAULT_SETTINGS.hideSuggested, DEFAULT_SETTINGS.hideCareerCards]).toEqual([true, true, true]);
+    expect(normalizeSettings({})).toMatchObject({ hidePromoted: true, hideSuggested: true, hideCareerCards: true });
+    expect(normalizeSettings({ hidePromoted: false, hideSuggested: 'no', hideCareerCards: 0 })).toMatchObject({
+      hidePromoted: false, hideSuggested: true, hideCareerCards: true, // junk falls back to on, never to a silent off
+    });
+  });
   it('normalizes garbage into valid settings', () => {
     const s = normalizeSettings({ mode: 'nuke', concurrency: 999, timeoutMs: 1, endpoint: ' https://x.io/v1/// ', inputPricePerM: -3 });
     expect(normalizeSettings({ collapseConfidence: 0.62 }).collapseConfidence).toBe(0.62);

@@ -195,7 +195,8 @@ export const linkedinAdapter: FeedAdapter = {
   },
 
   extract(el) {
-    if (isPromoted(el) || isCareerAnnouncement(el)) return null;
+    // Adverts and native cards are recognised by isPromoted()/isCareerAnnouncement(); whether that hides them is the
+    // controller's call, so their text is still here for the classification path when the rule is switched off.
     const boxes = ownTextBoxes(el).map((b) => tidy(textOf(b))).filter(Boolean);
     const [main, ...rest] = boxes;
     if (!main || main.length < MIN_TEXT_LENGTH) return null;

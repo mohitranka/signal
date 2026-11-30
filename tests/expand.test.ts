@@ -18,7 +18,8 @@ import { cls, gem, noise } from './helpers';
 const SETTLE_MS = 30;
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   enabled: true, mode: 'active', highlight: true, collapseConfidence: 0.6, endpoint: 'https://x/systemone/v1', model: 'm',
-  concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true, ...over,
+  concurrency: 3, timeoutMs: 30000, inputPricePerM: null, outputPricePerM: null, hasApiKey: true, repeats: true,
+  hidePromoted: true, hideSuggested: true, hideCareerCards: true, ...over,
 });
 
 // Cut-off and full texts. The fake model judges by content, like the real one.
