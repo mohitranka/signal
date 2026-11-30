@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isFeedRoute, linkedinAdapter } from '../src/adapter/linkedin';
-import { careerAnnouncementExtra, classicPost, feed, jobsBlock, linkExtra, promotedExtra, recommendedBlock, repostExtra, sduiPost } from './fixtures/feed';
+import { careerAnnouncementExtra, classicPost, feed, jobsBlock, linkExtra, promotedByExtra, promotedExtra, recommendedBlock, repostExtra, sduiPost } from './fixtures/feed';
 
 const mount = (html: string) => {
   document.body.innerHTML = html;
@@ -95,6 +95,25 @@ describe('linkedin adapter', () => {
     const loose = jobsBlock().replace('Jobs recommended for you', 'Jobs recommended for you and 12 others');
     document.body.innerHTML = feed(loose);
     expect(linkedinAdapter.findRecommended(document)).toEqual([]);
+  });
+
+  it('treats "Promoted by <advertiser>" as an advert too, but only in the post header', () => {
+    document.body.innerHTML = feed(
+      classicPost('10', 'A sponsored post with a perfectly long body of text.', promotedByExtra),
+      classicPost('11', 'Promoted by the committee, she stepped down after ten years of service.'),
+    );
+    const [ad, prose] = linkedinAdapter.findPosts(document);
+    expect(linkedinAdapter.isPromoted(ad!)).toBe(true);
+    expect(linkedinAdapter.isPromoted(prose!)).toBe(false);
+    expect(linkedinAdapter.extract(prose!)).not.toBeNull();
+  });
+
+  it('fails open on a header line that only starts like an advert label', () => {
+    // Too long to be a label LinkedIn prints: let the model judge it rather than hide a real post.
+    const longLine = `<span><span>Promoted by the board after a two-year review covering every regional office</span></span>`;
+    document.body.innerHTML = feed(classicPost('12', 'A body long enough to be extracted properly.', longLine));
+    const [post] = linkedinAdapter.findPosts(document);
+    expect(linkedinAdapter.isPromoted(post!)).toBe(false);
   });
 
   it('never mutates the DOM it reads', () => {

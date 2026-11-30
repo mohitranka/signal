@@ -91,9 +91,20 @@ const tidy = (s: string) =>
     .replace(/(?:…|\.\.\.)\s*(?:see\s+)?more\s*$/i, '')
     .trim();
 
+/**
+ * Advert labels LinkedIn prints in the post's header chrome: bare "Promoted", and the longer "Promoted by <advertiser>".
+ * Matched whole (case-insensitive) and only outside the author's prose, so a post that mentions being promoted is
+ * still judged by the model.
+ */
+const AD_LABEL = /^promoted(?:\s+by\s+.+)?$/i;
+/** An advert label is a phrase, not a sentence: anything longer is the author's text in unusual markup. */
+const AD_LABEL_MAX = 60;
+
 function isPromoted(el: HTMLElement): boolean {
   for (const n of Array.from(el.querySelectorAll('span, p'))) {
-    if (n.children.length === 0 && /^promoted$/i.test((n.textContent ?? '').trim())) return true;
+    if (n.children.length !== 0 || inPostTextArea(n)) continue;
+    const text = (n.textContent ?? '').trim();
+    if (text.length <= AD_LABEL_MAX && AD_LABEL.test(text)) return true;
   }
   return false;
 }

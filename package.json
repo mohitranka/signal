@@ -1,6 +1,6 @@
 {
   "name": "signal-linkedin-filter",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "private": true,
   "description": "Signal: personal Chrome extension that filters LinkedIn feed noise with a bring-your-own LLM.",
   "type": "module",

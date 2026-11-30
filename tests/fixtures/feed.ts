@@ -22,6 +22,8 @@ export const sduiPost = (key: string, text: string, extra = '') => `
 export const repostExtra = `<div class="update-components-mini-update-v2"><div class="update-components-text">The original post being reshared says something quite different.</div></div>`;
 export const linkExtra = `<a class="update-components-article__meta-link"><span class="update-components-article__title">Why Postgres is enough</span><span class="update-components-article__description">A long read</span></a>`;
 export const promotedExtra = `<span class="update-components-actor__sub-description"><span>Promoted</span></span>`;
+/** The longer label some ad units print: the advertiser's name follows the word. */
+export const promotedByExtra = `<span class="update-components-actor__sub-description"><span>Promoted by Acme Analytics</span></span>`;
 
 /** Minimal structure captured in signed-in Brave, 2026-11-29, activity 7532661585748840448; hashed classes omitted. */
 export const careerAnnouncementExtra = `<div>
