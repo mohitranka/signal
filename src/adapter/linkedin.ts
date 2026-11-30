@@ -91,20 +91,30 @@ const tidy = (s: string) =>
     .replace(/(?:…|\.\.\.)\s*(?:see\s+)?more\s*$/i, '')
     .trim();
 
+/** Tags an advert label can wrap its advertiser name in ("Promoted by <a>Acme</a>"), so these are not containers. */
+const INLINE_TAGS = new Set(['A', 'SPAN', 'STRONG', 'B', 'EM', 'I', 'TIME', 'BR']);
+
 /**
- * Advert labels LinkedIn prints in the post's header chrome: bare "Promoted", and the longer "Promoted by <advertiser>".
- * Matched whole (case-insensitive) and only outside the author's prose, so a post that mentions being promoted is
- * still judged by the model.
+ * Advert labels in a post's header chrome, in the shapes LinkedIn actually renders:
+ * alone ("Promoted", "Promoted by Acme"), or as the tail of the actor line ("… with Acme • Promoted by Acme",
+ * actor row captured 2026-12-01). Matched case-insensitively, and only outside the author's prose, so a post that
+ * writes about being promoted is still judged by the model.
  */
 const AD_LABEL = /^promoted(?:\s+by\s+.+)?$/i;
-/** An advert label is a phrase, not a sentence: anything longer is the author's text in unusual markup. */
+const AD_LABEL_TAIL = /[•·|]\s*promoted(?:\s+by\s+.{1,60})?$/i;
+/** An advert label is a phrase, not a sentence; the actor line it can end is longer, but still one line's worth. */
 const AD_LABEL_MAX = 60;
+const AD_TAIL_MAX = 240;
 
 function isPromoted(el: HTMLElement): boolean {
   for (const n of Array.from(el.querySelectorAll('span, p'))) {
-    if (n.children.length !== 0 || inPostTextArea(n)) continue;
-    const text = (n.textContent ?? '').trim();
+    if (inPostTextArea(n) || n.closest(COMMENTS)) continue;
+    // Only a label-sized element: a container would carry the post body too, and the body is the author's prose.
+    if (Array.from(n.children).some((c) => !INLINE_TAGS.has(c.tagName.toUpperCase()))) continue;
+    const text = (n.textContent ?? '').trim().replace(/\s+/g, ' ');
+    if (!text) continue;
     if (text.length <= AD_LABEL_MAX && AD_LABEL.test(text)) return true;
+    if (text.length <= AD_TAIL_MAX && AD_LABEL_TAIL.test(text)) return true;
   }
   return false;
 }

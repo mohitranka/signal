@@ -22,6 +22,12 @@ export const sduiPost = (key: string, text: string, extra = '') => `
 export const repostExtra = `<div class="update-components-mini-update-v2"><div class="update-components-text">The original post being reshared says something quite different.</div></div>`;
 export const linkExtra = `<a class="update-components-article__meta-link"><span class="update-components-article__title">Why Postgres is enough</span><span class="update-components-article__description">A long read</span></a>`;
 export const promotedExtra = `<span class="update-components-actor__sub-description"><span>Promoted</span></span>`;
+/** Actor line seen in the live feed, 2026-12-01: the advert label trails the headline after a bullet, and the
+ *  advertiser is a link. The label text sits directly in the line, not in an element of its own. */
+export const promotedInlineExtra = `<span class="update-components-actor__sub-description">Founder/CEO at Onehouse, building data infrastructure for the modern data stack <span aria-hidden="true">•</span> Promoted by <a href="https://www.linkedin.com/company/onehouse/">Onehouse</a></span>`;
+/** Same label, wrapped in its own element with the advertiser as a link. */
+export const promotedLinkedExtra = `<span class="update-components-actor__sub-description"><span>Promoted by <a href="https://www.linkedin.com/company/onehouse/">Onehouse</a></span></span>`;
+
 /** The longer label some ad units print: the advertiser's name follows the word. */
 export const promotedByExtra = `<span class="update-components-actor__sub-description"><span>Promoted by Acme Analytics</span></span>`;
 

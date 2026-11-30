@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isFeedRoute, linkedinAdapter } from '../src/adapter/linkedin';
-import { careerAnnouncementExtra, classicPost, feed, jobsBlock, linkExtra, promotedByExtra, promotedExtra, recommendedBlock, repostExtra, sduiPost } from './fixtures/feed';
+import { careerAnnouncementExtra, classicPost, feed, jobsBlock, linkExtra, promotedByExtra, promotedExtra, promotedInlineExtra, promotedLinkedExtra, recommendedBlock, repostExtra, sduiPost } from './fixtures/feed';
 
 const mount = (html: string) => {
   document.body.innerHTML = html;
@@ -106,6 +106,28 @@ describe('linkedin adapter', () => {
     expect(linkedinAdapter.isPromoted(ad!)).toBe(true);
     expect(linkedinAdapter.isPromoted(prose!)).toBe(false);
     expect(linkedinAdapter.extract(prose!)).not.toBeNull();
+  });
+
+  it('treats the actor line ending in "• Promoted by <advertiser>" as an advert', () => {
+    // The shape seen live: the label trails the headline, and the advertiser name is a link.
+    document.body.innerHTML = feed(
+      classicPost('13', 'A sponsored post with a perfectly long body of text.', promotedInlineExtra),
+      classicPost('14', 'A sponsored post with a perfectly long body of text.', promotedLinkedExtra),
+    );
+    const [inline, linked] = linkedinAdapter.findPosts(document);
+    expect(linkedinAdapter.isPromoted(inline!)).toBe(true);
+    expect(linkedinAdapter.isPromoted(linked!)).toBe(true);
+  });
+
+  it('leaves a post alone when the phrase appears in its body or its comments', () => {
+    const prose = 'Our launch went wide and the numbers were good • Promoted by us, at least.';
+    document.body.innerHTML = feed(
+      classicPost('15', prose),
+      classicPost('16', 'A perfectly ordinary body that is long enough to be classified.', `<div class="comments-comments-list"><p>nice • Promoted by me</p></div>`),
+    );
+    const [body, comments] = linkedinAdapter.findPosts(document);
+    expect(linkedinAdapter.isPromoted(body!)).toBe(false);
+    expect(linkedinAdapter.isPromoted(comments!)).toBe(false);
   });
 
   it('fails open on a header line that only starts like an advert label', () => {

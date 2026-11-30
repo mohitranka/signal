@@ -3,7 +3,7 @@ import { linkedinAdapter } from '../src/adapter/linkedin';
 import { FeedController } from '../src/content/controller';
 import { Presenter, shadowRootOf } from '../src/content/presenter';
 import type { BackgroundMessage, Classification, ClassifyResult, PublicSettings, Verdict } from '../src/shared/types';
-import { careerAnnouncementExtra, classicPost, feed, jobsBlock, promotedByExtra, promotedExtra, recommendedBlock } from './fixtures/feed';
+import { careerAnnouncementExtra, classicPost, feed, jobsBlock, promotedByExtra, promotedExtra, promotedInlineExtra, recommendedBlock } from './fixtures/feed';
 import { fingerprint, prepareInput } from '../src/shared/post';
 import { gem, noise, cls } from './helpers';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
@@ -482,6 +482,16 @@ describe('promoted posts', () => {
 
   it('hides a "Promoted by <advertiser>" post the same way', async () => {
     document.body.innerHTML = feed(classicPost('ad', POSTS.plain, promotedByExtra));
+    const h = harness({ mode: 'active' });
+    await h.controller.start();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(barText()).toContain('Promoted');
+    expect(h.classifyCalls()).toHaveLength(0);
+  });
+
+  it('hides the actor-line form ("… • Promoted by Onehouse") without a model call', async () => {
+    document.body.innerHTML = feed(classicPost('ad', POSTS.plain, promotedInlineExtra));
     const h = harness({ mode: 'active' });
     await h.controller.start();
     await settled();
