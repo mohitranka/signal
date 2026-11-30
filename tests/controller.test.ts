@@ -588,6 +588,79 @@ describe('deterministic hides as switches', () => {
     expect(h.classifyCalls()).toHaveLength(1);
   });
 
+  it('hides an advert again when the rule is switched back on', async () => {
+    document.body.innerHTML = feed(classicPost('ad', POSTS.plain, promotedExtra));
+    const h = harness({ mode: 'active' });
+    await h.controller.start();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+
+    h.set({ hidePromoted: false });
+    await h.controller.onSettingsChanged();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
+    expect(h.classifyCalls()).toHaveLength(1);
+
+    // Back on: the post has a model verdict by now, and must still be recognised as an advert.
+    h.set({ hidePromoted: true });
+    await h.controller.onSettingsChanged();
+    await settled();
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(h.classifyCalls()).toHaveLength(1); // no second call: the rule acts before the model
+  });
+
+  it('hides a suggested module again after its rule is switched off and on', async () => {
+    document.body.innerHTML = feed(jobsBlock(), classicPost('1', POSTS.plain));
+    const h = harness({ hideSuggested: false });
+    await h.controller.start();
+    await settled();
+    const jobs = document.querySelector<HTMLElement>('[componentkey="jobs-module"]')!;
+    expect(jobs.hasAttribute('data-signal-hidden')).toBe(false);
+
+    h.set({ hideSuggested: true });
+    await h.controller.onSettingsChanged();
+    expect(jobs.hasAttribute('data-signal-hidden')).toBe(true);
+
+    h.set({ hideSuggested: false });
+    await h.controller.onSettingsChanged();
+    expect(jobs.hasAttribute('data-signal-hidden')).toBe(false);
+
+    h.set({ hideSuggested: true });
+    await h.controller.onSettingsChanged();
+    expect(jobs.hasAttribute('data-signal-hidden')).toBe(true);
+  });
+
+  it('ignores a verdict that lands after its rule was switched on', async () => {
+    document.body.innerHTML = feed(classicPost('ad', POSTS.plain, promotedExtra), classicPost('2', POSTS.insight));
+    const h = harness({ hidePromoted: false });
+    // Hold every model call so the rule is switched on while those judgments are still in flight.
+    const real = h.send.getMockImplementation()!;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    let started = 0;
+    h.send.mockImplementation(async (m: any) => {
+      if (m.type === 'classify') {
+        started++;
+        await gate;
+      }
+      return real(m);
+    });
+
+    await h.controller.start();
+    for (let i = 0; i < 100 && started < 2; i++) await nextTask();
+    expect(started).toBe(2); // both posts are waiting on the model, the advert among them
+
+    h.set({ hidePromoted: true });
+    await h.controller.onSettingsChanged(); // the switch flips while those verdicts are in flight
+    release();
+    await settled();
+
+    // The advert's late verdict is dropped: the rule decides it, not a judgment made under the old setting.
+    expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(true);
+    // And the post that was only waiting for the model still ends up judged, not stuck pending.
+    expect(posts()[1]!.getAttribute('data-signal')).toBe('highlight');
+  });
+
   it('sends a new-position card to the model when that rule is off', async () => {
     document.body.innerHTML = feed(classicPost('career', POSTS.plain, careerAnnouncementExtra));
     const h = harness({ hideCareerCards: false });

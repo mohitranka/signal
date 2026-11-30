@@ -149,11 +149,15 @@ export class FeedController {
         }
       }
     }
-    // Switching a deterministic rule on or off re-decides every post that rule settled, in either direction.
+    // Switching a deterministic rule on or off re-decides every post that rule can act on, in either direction: by
+    // what the post IS, not by the state the rule left it in, or a post classified while the rule was off would stay
+    // visible when it is switched back on.
     const hidesAfter = this.hideSwitches();
     if (hidesBefore && hidesAfter && hidesBefore !== hidesAfter) {
+      // Reset clears st.fp, so a verdict still in flight for one of these posts is dropped when it lands
+      // (classifyCurrent refuses a result whose fingerprint no longer matches).
       for (const [el, st] of this.posts) {
-        if (st.promoted || st.careerAnnouncement || st.status === 'skipped') this.resetState(el, st, { samePost: true });
+        if (this.d.adapter.isPromoted(el) || this.d.adapter.isCareerAnnouncement(el)) this.resetState(el, st, { samePost: true });
       }
       this.hideRecommended();
     }
