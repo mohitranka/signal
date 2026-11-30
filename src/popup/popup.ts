@@ -1,5 +1,5 @@
 import { PROMPT_VERSION } from '../classifier/prompt';
-import { MIN_PER_SIDE, correctionReport, feedbackToInputs, groupCorrections, partitionCorrections, suggestCalibration, type Excluded, type ExclusionReason } from '../corrections';
+import { MIN_PER_SIDE, correctionReport, feedbackToInputs, partitionCorrections, suggestCalibration, type Excluded, type ExclusionReason } from '../corrections';
 import { DEFAULT_COLLAPSE, fearThreshold } from '../policy';
 import type { Prediction } from '../scoring';
 import { MAX_FEEDBACK_ENTRIES, isVerdict } from '../shared/feedback';
@@ -328,12 +328,9 @@ function renderLeftOut(excluded: Excluded[]): void {
   );
 }
 
-/** Every correction for this model, across prompt versions: the quality questions did not change, so the marks are
- *  still comparable, while the fear answer only exists on newer rows. */
+/** Accumulate historical corrections under the same personalization algorithm, across changing example sets. */
 function correctionsForModel(model: string): Prediction[] {
-  return groupCorrections(feedbackToInputs(feedback))
-    .groups.filter((g) => g.model === model)
-    .flatMap((g) => g.included);
+  return partitionCorrections(feedbackToInputs(feedback), { model, promptVersion: settings?.readerVersion ?? PROMPT_VERSION }, { anyPrompt: true }).included;
 }
 
 function renderCorrections(): void {
@@ -363,14 +360,14 @@ function renderCorrections(): void {
     return showEmpty('Set up a model to compare your corrections against it.');
   }
 
-  const { included, excluded } = partitionCorrections(feedbackToInputs(feedback), { model, promptVersion: PROMPT_VERSION }, { anyPrompt: true });
+  const version = settings.readerVersion ?? PROMPT_VERSION;
+  const { included, excluded } = partitionCorrections(feedbackToInputs(feedback), { model, promptVersion: version }, { anyPrompt: true });
   target.hidden = false;
-  target.textContent = `Against ${model} · includes earlier prompts`;
+  target.textContent = version.includes('-p-') ? `Against ${model} · historical personalized judgments` : `Against ${model} · includes earlier prompts`;
   $('corrCount').textContent = included.length ? `${included.length} scored` : '';
   renderLeftOut(excluded);
 
-  // Calibration uses every prompt version for this model, because the quality questions are unchanged; a change in
-  // threshold is proposed first, never applied silently.
+  // Historical predictions accumulate; a suggested threshold is never applied silently.
   const all = correctionsForModel(model);
   const keptAll = all.filter((p) => p.row.label !== 'collapse').length;
   const lowAll = all.length - keptAll;

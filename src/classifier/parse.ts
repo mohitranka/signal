@@ -36,6 +36,7 @@ export function coerceClassification(obj: unknown): Classification {
     reason,
     signals,
     ...(isNum(o.fear) && o.fear >= 0 && o.fear <= 1 ? { fear: o.fear } : {}),
+    ...(isNum(o.interest) && o.interest >= 0 && o.interest <= 1 ? { interest: o.interest } : {}),
   };
 }
 

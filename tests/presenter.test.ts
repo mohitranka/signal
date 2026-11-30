@@ -194,15 +194,33 @@ describe('other bars are unchanged', () => {
     expect(buttons()).toEqual(['Undo']);
   });
 
-  it('active mode: a collapsed post shows the collapsed bar; a kept post gets no bar at all', () => {
+  it('active mode: a collapsed post shows the collapsed bar; a kept post gets only Not interested', () => {
     presenter.apply(post, view({ outcome: 'collapse', review: false, reason: 'Bait' }), actions());
     expect(post.hasAttribute('data-signal-hidden')).toBe(true);
     expect(bar().querySelector('.label')!.textContent).toBe('Collapsed');
     expect(buttons()).toEqual(['Show post', 'Interested']);
 
     presenter.apply(post, view({ review: false }), actions());
-    expect(root()).toBeNull();
     expect(post.hasAttribute('data-signal-hidden')).toBe(false);
+    expect(bar().classList.contains('mark-only')).toBe(true);
+    expect(bar().querySelector('.label, .why')).toBeNull();
+    expect(buttons()).toEqual(['Not interested']);
+  });
+
+  it('keeps a hidden post to one plain line: no band, uppercase state or state-coloured rule', () => {
+    const src = readFileSync('src/content/presenter.ts', 'utf8');
+    const css = src.slice(src.indexOf('const CSS = `'), src.indexOf('`;', src.indexOf('const CSS = `')));
+    expect(css).not.toContain('text-transform: uppercase');
+    expect(css).not.toContain('background: var(--band)');
+    expect(css).not.toContain('border-top: 2px solid');
+    expect(css).toMatch(/\.bar\.collapsed \.reason \{[^}]*-webkit-line-clamp: 1/);
+  });
+
+  it('groups its actions, so a narrow feed wraps the buttons together instead of one per row', () => {
+    presenter.apply(post, view({ outcome: 'collapse', review: false, reason: 'Bait' }), actions());
+    const group = bar().querySelector('.actions')!;
+    expect(Array.from(group.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['Show post', 'Interested']);
+    expect(bar().querySelectorAll(':scope > button')).toHaveLength(0);
   });
 
   it('keeps the whole reason reachable when the two-line clamp cuts it off', () => {
@@ -338,7 +356,7 @@ describe('a verdict copied from a similar post (T8)', () => {
   it('ships the approved note styles in the bar stylesheet', () => {
     const src = readFileSync('src/content/presenter.ts', 'utf8');
     expect(src).toContain('.bar.has-note { flex-wrap: wrap;');
-    expect(src).toContain('.bar.has-note .reason { flex: 1 1 0; }');
+    expect(src).toMatch(/\.reason \{[^}]*flex: 1 1 160px/);
     expect(src).toMatch(/\.bar \.note \{[^}]*flex: 1 0 100%/);
   });
 });

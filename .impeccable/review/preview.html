@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal redesign — synthetic review fixture</title>
+<link rel="stylesheet" href="/public/content.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: #f4f2ee; color: #263d35; font: 14px/1.5 system-ui, sans-serif; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+p { margin: 0 0 16px; }
+.layout { display: grid; grid-template-columns: 360px minmax(0, 640px); gap: 32px; align-items: start; }
+iframe { display: block; border: 0; width: 360px; max-width: 100%; height: 600px; background: #e8f0ec; }
+.post { padding: 18px; border: 1px solid #d5d9d4; background: white; border-radius: 6px; margin: 0 0 14px; color: #263d35; }
+.post h2 { font-size: 14px; margin: 0 0 8px; }
+.post p { margin: 0; }
+@media (max-width: 700px) { body { padding: 15px; } .layout { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
+@media (prefers-color-scheme: dark) {
+ body { background: #13201b; color: #e8f0ea; } .post { background: #202f28; color: #e8f0ea; border-color: #4a6153; }
+}
+</style>
+<h1>Signal · redesign review</h1>
+<p>Synthetic preview data. Popup and feed controls use production markup and styles.</p>
+<div class="layout">
+  <iframe id="popup" src="/public/popup.html" title="Signal popup"></iframe>
+  <main id="feed" aria-label="Synthetic LinkedIn feed"></main>
+</div>
+<script type="module" src="preview.js"></script>
+</html>

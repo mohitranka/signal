@@ -37,15 +37,15 @@ describe('popup width (finding F)', () => {
 describe('session tiles (finding F, V7)', () => {
   it('columns can never be wider than the card; the cost column is slightly wider', () => {
     expect(decls('.tiles')).toMatchObject({ 'grid-template-columns': 'repeat(4, minmax(0, 1fr)) minmax(0, 1.2fr)', gap: '4px' });
-    expect(decls('.tile')).toMatchObject({ 'min-width': '0', padding: '6px 2px' });
+    expect(decls('.tile')).toMatchObject({ 'min-width': '0', padding: '4px 0', 'text-align': 'left' });
   });
 
-  it('values: 14 px, one line, ellipsis only as a last resort', () => {
-    expect(decls('.tile b')).toMatchObject({ 'font-size': '14px', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
+  it('values: 17 px, one line, ellipsis only as a last resort', () => {
+    expect(decls('.tile b')).toMatchObject({ 'font-size': '17px', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
   });
 
-  it('labels: 10.5 px and allowed to wrap', () => {
-    expect(decls('.tile span')).toMatchObject({ 'font-size': '10.5px', 'white-space': 'normal' });
+  it('labels: 11 px and allowed to wrap', () => {
+    expect(decls('.tile span')).toMatchObject({ 'font-size': '11px', 'white-space': 'normal' });
   });
 });
 

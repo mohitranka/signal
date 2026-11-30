@@ -12,7 +12,7 @@ import type {
   StateResponse,
   Verdict,
 } from '../shared/types';
-import { Presenter, isCollapsedView, isHighlightedView, type View } from './presenter';
+import { ATTR_HIDDEN, Presenter, isCollapsedView, isHighlightedView, type View } from './presenter';
 
 export interface ControllerDeps {
   doc: Document;
@@ -75,6 +75,8 @@ export class FeedController {
   private settings: PublicSettings | null = null;
   private feedback = new Map<string, Verdict>();
   private posts = new Map<HTMLElement, PostState>();
+  /** Non-post feed modules Signal hid; restored when it stops. */
+  private hiddenModules = new Set<HTMLElement>();
   private classified = new Map<string, ClassificationRecord>();
   private inflight = new Map<string, Promise<ClassifyResult>>();
   private observer: MutationObserver | null = null;
@@ -118,6 +120,8 @@ export class FeedController {
     this.growTimers.clear();
     for (const el of this.posts.keys()) this.d.presenter.clear(el);
     this.d.presenter.prune();
+    for (const el of this.hiddenModules) el.removeAttribute(ATTR_HIDDEN);
+    this.hiddenModules.clear();
     this.posts.clear();
     void this.d.send({ type: 'cancelAll' }).catch(() => {});
   }
@@ -283,6 +287,7 @@ export class FeedController {
 
   scan(): void {
     if (!this.running) return;
+    this.hideRecommended();
     for (const el of this.d.adapter.findPosts(this.d.doc)) {
       const st = this.posts.get(el);
       if (!st) {
@@ -307,6 +312,20 @@ export class FeedController {
       }
     }
     this.d.presenter.prune();
+  }
+
+  /** Hide suggestion modules, and un-hide any that LinkedIn has replaced or removed. */
+  private hideRecommended(): void {
+    const found = new Set(this.d.adapter.findRecommended(this.d.doc));
+    for (const el of this.hiddenModules) {
+      if (found.has(el)) continue;
+      el.removeAttribute(ATTR_HIDDEN);
+      this.hiddenModules.delete(el);
+    }
+    for (const el of found) {
+      el.setAttribute(ATTR_HIDDEN, '');
+      this.hiddenModules.add(el);
+    }
   }
 
   /** Forget the post's classification. `samePost` (LLM changed): keep what identifies the post, i.e. its mark key. */
@@ -545,8 +564,7 @@ export class FeedController {
     const st = this.posts.get(el);
     if (!st) return;
     const view = this.viewFor(st);
-    const quiet = view && !view.review && view.source === 'model' && view.outcome === 'keep';
-    this.d.presenter.apply(el, quiet ? null : view, {
+    this.d.presenter.apply(el, view, {
       show: () => this.setRevealed(el, true),
       hide: () => this.setRevealed(el, false),
       keep: () => this.giveFeedback(el, 'keep'),
@@ -633,7 +651,7 @@ export class FeedController {
         this.settings = state.settings;
         this.feedback = new Map(Object.entries(state.feedback ?? {}));
         const s = state.settings;
-        this.llmKey = `${s.endpoint}|${s.model}|${s.hasApiKey}`;
+        this.llmKey = `${s.endpoint}|${s.model}|${s.hasApiKey}|${s.readerVersion ?? ''}`;
       }
     } catch {
       /* background asleep or reloading: keep previous state; feed stays untouched */

@@ -47,8 +47,13 @@ const POPUP_PAIRS: Pair[] = [
   ['body text on the page', ['body'], ['body']],
   ['list and card text', ['.items li'], CARD, BODY],
   ['inputs', ['input[type=text]'], CARD],
-  ['header status line', ['.status'], ['body']],
-  ['header status line, warning', ['.status', '.status.warn'], ['body']],
+  ['header title', ['.app-header'], ['.app-header']],
+  ['header status line', ['.status'], ['.app-header']],
+  ['header status line, warning', ['.status', '.status.warn'], ['.app-header']],
+  ['header version', ['.version'], ['.app-header']],
+  ['header reload button', ['.dev-reload'], ['.app-header']],
+  ['header reload button, hovered', ['.dev-reload', '.dev-reload:hover'], ['.app-header']],
+  ['input placeholder', ['input::placeholder'], ['input[type=text]']],
   ['field labels', ['.field-label'], CARD],
   ['help text', ['.help'], CARD],
   ['input labels', ['label.input'], CARD],
@@ -175,6 +180,7 @@ describe('in-feed bar text contrast (finding G)', () => {
   // A quiet row is quiet through its label and spacing only. Its pill is the same pill as everywhere else: shrinking
   // or lightening it made the one control the user needs ("Not interested") the hardest thing to see and hit.
   it('quiet button: the identical pill as every other bar button; hover and focus only darken the border', () => {
+    expect(cascade(parseCss(BAR), ['button'], 'light')).toMatchObject({ 'border-radius': '999px' });
     const rules = parseCss(BAR);
     const pill = cascade(rules, ['button'], 'light');
     const quiet = cascade(rules, QUIET, 'light');

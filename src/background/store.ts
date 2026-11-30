@@ -119,7 +119,7 @@ export class CacheStore {
     const prefix = `${version}|`;
     let changed = false;
     for (const key of m.keys()) {
-      if (!key.startsWith(prefix)) {
+      if (!key.startsWith(prefix) && !key.startsWith(`${version}-p-`)) {
         m.delete(key);
         changed = true;
       }

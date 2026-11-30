@@ -31,4 +31,21 @@ export const careerAnnouncementExtra = `<div>
   <p>Starting a new position</p>
 </div>`;
 
+/** Captured structure, 2026-11-30: a suggestion module in the feed, not a post. */
+export const recommendedBlock = (people = 'Suggested person') => `
+<div role="listitem" componentkey="recommended-module">
+  <h2>Feed post</h2>
+  <p><span>Recommended for you</span></p>
+  <a href="/in/suggested/" role="listitem">${people}</a>
+  <p>Based on your recent activity</p>
+</div>`;
+
+/** Suggestion module of the other kind: job cards, not a post and not a person. Same shape as the one above. */
+export const jobsBlock = (job = 'Senior Engineer') => `
+<div role="listitem" componentkey="jobs-module">
+  <h2>Jobs recommended for you</h2>
+  <a href="/jobs/view/123/" role="listitem"><span>${job}</span></a>
+  <p>Based on your job search</p>
+</div>`;
+
 export const feed = (...posts: string[]) => `<main><div role="list">${posts.join('\n')}</div></main>`;

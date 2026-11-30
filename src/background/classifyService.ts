@@ -1,15 +1,16 @@
 import { ClassifierError, classifyPost, type ClientDeps } from '../classifier/client';
 import { listModels } from '../classifier/models';
-import { PROMPT_VERSION } from '../classifier/prompt';
+import { feedbackVersion, readerVersion, selectExamples, type ReaderExample } from '../classifier/personalization';
 import { AbortedError, TaskQueue } from '../classifier/queue';
 import { configProblem } from '../shared/settings';
 import { REPEAT_THRESHOLD, signature, similarity, type Signature } from '../shared/similarity';
-import type { Classification, ClassifyResult, ErrorKind, PostInput, RepeatOf, Settings } from '../shared/types';
+import type { Classification, ClassifyResult, ErrorKind, FeedbackEntry, PostInput, RepeatOf, Settings } from '../shared/types';
 import type { RepeatIndex } from './repeatIndex';
 import type { CacheStore, StatsStore } from './store';
 
 export interface ServiceDeps {
   loadSettings: () => Promise<Settings>;
+  loadFeedback?: () => Promise<Record<string, FeedbackEntry>>;
   cache: CacheStore;
   stats: StatsStore;
   /** Signatures of judged posts, for recognising repeated templates. Without it, only exact repeats are reused. */
@@ -42,6 +43,7 @@ interface InFlight {
 }
 
 type Copy = { classification: Classification; repeatOf: RepeatOf };
+type JudgmentSettings = Settings & { readerExamples: ReaderExample[]; readerVersion: string };
 
 /**
  * What a request remembers when it starts: the global cancel generation (finding A) and its tab's own (security S7).
@@ -92,6 +94,17 @@ export class ClassifyService {
   private waitingOnHold = 0;
 
   constructor(private deps: ServiceDeps) {}
+
+  private async context(input?: PostInput): Promise<JudgmentSettings> {
+    const [settings, feedback] = await Promise.all([this.deps.loadSettings(), this.deps.loadFeedback?.() ?? {}]);
+    const readerExamples = selectExamples(feedback, input);
+    return { ...settings, readerExamples, readerVersion: await readerVersion(readerExamples) };
+  }
+
+  async currentReaderVersion(): Promise<string> {
+    const feedback = this.deps.loadFeedback ? await this.deps.loadFeedback().catch(() => ({})) : {};
+    return feedbackVersion(feedback);
+  }
 
   /**
    * Stop model calls from starting (and copies from being handed out) until the returned release is called.
@@ -167,8 +180,12 @@ export class ClassifyService {
    * never asked for are ignored); the request is dropped or aborted only when no sender waits for it any more.
    */
   async cancel(fp: string, waiter = 'unknown'): Promise<void> {
-    const settings = await this.deps.loadSettings();
-    const key = `${PROMPT_VERSION}|${settings.model}|${fp}`;
+    // Per-post exclusion can produce different example sets: release the matching live request, not a newly loaded profile.
+    const keys = [...new Set([...this.interest.keys(), ...this.joins.keys()])].filter((key) => key.endsWith(`|${fp}`));
+    for (const key of keys) this.releaseKey(key, waiter);
+  }
+
+  private releaseKey(key: string, waiter: string): void {
     // A request waiting for a similar request's verdict: end only this sender's wait, never the other request.
     const joined = this.joins.get(key)?.get(waiter);
     if (joined?.length) return void joined.shift()!.abort();
@@ -187,15 +204,19 @@ export class ClassifyService {
   async classify(fp: string, input: PostInput, waiter = 'unknown', opts: ClassifyOptions = {}): Promise<ClassifyResult> {
     // Before the first await: the settings read below may be replaced by a cancel. Or earlier, on arrival (finding I).
     const tk = opts.ticket && opts.ticket.waiter === waiter ? opts.ticket : this.ticket(waiter);
-    const settings = await this.deps.loadSettings();
+    const settings = await this.context(input);
     const problem = configProblem(settings);
     if (problem) return { ok: false, kind: 'config', message: problem };
 
-    const key = `${PROMPT_VERSION}|${settings.model}|${fp}`;
+    const key = `${settings.readerVersion}|${settings.model}|${fp}`;
     const hit = await this.deps.cache.get(key);
     if (hit) {
+      if (this.deps.loadFeedback) {
+        await this.afterHolds();
+        if (this.stale(tk)) return ABORTED;
+      }
       await this.deps.stats.bump({ cacheHits: 1 });
-      return { ok: true, classification: hit, cached: true, model: settings.model, promptVersion: PROMPT_VERSION };
+      return { ok: true, classification: hit, cached: true, model: settings.model, promptVersion: settings.readerVersion };
     }
 
     // Signed with the install's secret key (security S2), kept with the index.
@@ -205,7 +226,7 @@ export class ClassifyService {
     // Registered before any further await, so a similar request arriving right after this one can find it.
     let settle!: (c: Classification | null) => void;
     const settled = new Promise<Classification | null>((r) => (settle = r));
-    const self: InFlight = { seq: ++this.seq, key, scope: `${PROMPT_VERSION}|${settings.model}`, fp, sig, joined: false, settled, settle };
+    const self: InFlight = { seq: ++this.seq, key, scope: `${settings.readerVersion}|${settings.model}`, fp, sig, joined: false, settled, settle };
     this.inFlight.add(self);
     let verdict: Classification | null = null;
     try {
@@ -217,7 +238,7 @@ export class ClassifyService {
           await this.afterHolds();
           if (this.stale(tk)) return ABORTED;
           await this.deps.stats.bump({ repeatHits: 1 });
-          return { ok: true, ...copied, cached: true, model: settings.model, promptVersion: PROMPT_VERSION };
+          return { ok: true, ...copied, cached: true, model: settings.model, promptVersion: settings.readerVersion };
         }
       }
       const result = await this.ask(settings, fp, key, input, sig, tk);
@@ -297,7 +318,7 @@ export class ClassifyService {
   }
 
   /** Ask this provider, then (only when it refuses the account) the second one. */
-  private async ask(settings: Settings, fp: string, key: string, input: PostInput, sig: Signature | null, tk: Ticket): Promise<ClassifyResult> {
+  private async ask(settings: JudgmentSettings, fp: string, key: string, input: PostInput, sig: Signature | null, tk: Ticket): Promise<ClassifyResult> {
     const result = await this.callModel(settings, key, input, sig, tk);
     if (result.ok || !this.canFallBack(settings, result.kind)) return result;
     const second = await this.modelOnly(this.backupSettings(settings), fp, input, tk);
@@ -310,7 +331,7 @@ export class ClassifyService {
   }
 
   /** The same install's settings pointed at the second provider (its own key, model and endpoint). */
-  private backupSettings(s: Settings): Settings {
+  private backupSettings(s: JudgmentSettings): JudgmentSettings {
     return { ...s, endpoint: s.backupEndpoint ?? '', model: s.backupModel ?? '', apiKey: s.backupApiKey ?? '' };
   }
 
@@ -318,18 +339,22 @@ export class ClassifyService {
    * One model call under one provider: its own cache entry and its own queue key, no copied verdicts. Used for the
    * second provider, where a copy from the first would mix two models' judgement.
    */
-  private async modelOnly(settings: Settings, fp: string, input: PostInput, tk: Ticket): Promise<ClassifyResult> {
-    const key = `${PROMPT_VERSION}|${settings.model}|${fp}`;
+  private async modelOnly(settings: JudgmentSettings, fp: string, input: PostInput, tk: Ticket): Promise<ClassifyResult> {
+    const key = `${settings.readerVersion}|${settings.model}|${fp}`;
     const hit = await this.deps.cache.get(key);
     if (hit) {
+      if (this.deps.loadFeedback) {
+        await this.afterHolds();
+        if (this.stale(tk)) return ABORTED;
+      }
       await this.deps.stats.bump({ cacheHits: 1 });
-      return { ok: true, classification: hit, cached: true, model: settings.model, promptVersion: PROMPT_VERSION };
+      return { ok: true, classification: hit, cached: true, model: settings.model, promptVersion: settings.readerVersion };
     }
     return this.callModel(settings, key, input, null, tk);
   }
 
   /** Ask the model (deduplicated per key by the queue). A successful verdict is cached and, with a signature, indexed. */
-  private async callModel(settings: Settings, key: string, input: PostInput, sig: Signature | null, tk: Ticket): Promise<ClassifyResult> {
+  private async callModel(settings: JudgmentSettings, key: string, input: PostInput, sig: Signature | null, tk: Ticket): Promise<ClassifyResult> {
     const waiter = tk.waiter;
     if (this.stale(tk)) return ABORTED; // nothing may await between this check and queue.run below
     this.queue.setConcurrency(settings.concurrency);
@@ -363,7 +388,7 @@ export class ClassifyService {
       });
       // This tab cancelled meanwhile, but the verdict is valid under current settings (stored above, for others).
       if (this.stale(tk)) return ABORTED;
-      return { ok: true, classification: out.classification, cached: false, model: settings.model, promptVersion: PROMPT_VERSION };
+      return { ok: true, classification: out.classification, cached: false, model: settings.model, promptVersion: settings.readerVersion };
     } catch (e) {
       // Cancelled (also by a cancel while it ran): not a failure.
       if (e instanceof AbortedError || this.stale(tk)) return ABORTED;

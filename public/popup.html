@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Signal</title>
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -35,7 +36,7 @@
         <p class="help" id="modeHelp"></p>
       </div>
       <div class="field">
-        <label class="input">Collapse when confidence ≥ %<input id="collapseThreshold" type="number" min="50" max="99" step="1"></label>
+        <label class="input threshold-row"><span>Collapse when confidence ≥ %</span><input id="collapseThreshold" type="number" min="50" max="99" step="1"></label>
         <p class="help" id="sensHelp"></p>
       </div>
       <label class="toggle-row">

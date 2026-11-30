@@ -3,7 +3,7 @@ import { linkedinAdapter } from '../src/adapter/linkedin';
 import { FeedController } from '../src/content/controller';
 import { Presenter, shadowRootOf } from '../src/content/presenter';
 import type { BackgroundMessage, Classification, ClassifyResult, PublicSettings, Verdict } from '../src/shared/types';
-import { careerAnnouncementExtra, classicPost, feed, promotedExtra } from './fixtures/feed';
+import { careerAnnouncementExtra, classicPost, feed, jobsBlock, promotedExtra, recommendedBlock } from './fixtures/feed';
 import { fingerprint, prepareInput } from '../src/shared/post';
 import { gem, noise, cls } from './helpers';
 import { PROMPT_VERSION } from '../src/classifier/prompt';
@@ -113,13 +113,25 @@ describe('active mode', () => {
     expect(insight!.getAttribute('data-signal')).toBe('highlight');
     expect(plain!.attributes.length).toBe(Array.from(plain!.attributes).filter((a) => !a.name.startsWith('data-signal')).length);
     expect(plain!.hasAttribute('data-signal-hidden') || plain!.hasAttribute('data-signal')).toBe(false);
-    expect(bars()).toHaveLength(1);
+    expect(bars()).toHaveLength(3); // the collapse bar plus one Not interested pill per kept/highlighted post
     expect(barText()).toContain('Collapsed');
+    expect(barText(1)).toContain('Not interested');
 
     clickInBar('Show post');
     expect(hype!.hasAttribute('data-signal-hidden')).toBe(false);
     clickInBar('Hide again');
     expect(hype!.hasAttribute('data-signal-hidden')).toBe(true);
+  });
+
+  it('offers Not interested on a kept post in Active mode, and hides it immediately', async () => {
+    const h = harness();
+    await h.controller.start();
+    await settled();
+    const plain = posts()[2]!;
+    expect(barText(2)).toBe('Not interested');
+    clickInBar('Not interested', 2);
+    expect(plain.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(barText(2)).toContain('Undo');
   });
 
   it('sends only extracted post fields to the background, never page-wide data', async () => {
@@ -327,8 +339,8 @@ describe('dynamic feeds', () => {
     const h = harness();
     await h.controller.start();
     await settled();
-    expect(bars()).toHaveLength(1);
-    posts()[0]!.remove();
+    expect(bars()).toHaveLength(3);
+    for (const p of posts()) p.remove();
     document.body.appendChild(document.createElement('i')); // trigger a scan
     await settled();
     expect(bars()).toHaveLength(0);
@@ -478,6 +490,41 @@ describe('promoted posts', () => {
     expect(h.classifyCalls()).toHaveLength(0);
     clickInBar('Show post');
     expect(posts()[0]!.hasAttribute('data-signal-hidden')).toBe(false);
+  });
+});
+
+describe('suggestion modules in the feed', () => {
+  it('hides them without a model call, including ones added later, and restores them on stop', async () => {
+    document.body.innerHTML = feed(recommendedBlock(), classicPost('1', POSTS.plain));
+    const h = harness();
+    await h.controller.start();
+    await settled();
+    const first = document.querySelector<HTMLElement>('[componentkey="recommended-module"]')!;
+    expect(first.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(h.classifyCalls()).toHaveLength(1); // the post only
+
+    document.querySelector('[role="list"]')!.insertAdjacentHTML('beforeend', recommendedBlock('Another suggestion'));
+    h.controller.scan();
+    const blocks = Array.from(document.querySelectorAll<HTMLElement>('[componentkey="recommended-module"]'));
+    expect(blocks).toHaveLength(2);
+    expect(blocks.every((el) => el.hasAttribute('data-signal-hidden'))).toBe(true);
+
+    h.controller.stop();
+    expect(blocks.every((el) => !el.hasAttribute('data-signal-hidden'))).toBe(true);
+  });
+
+  it('hides "Jobs recommended for you" the same way, judged by nothing and reversible by stopping', async () => {
+    document.body.innerHTML = feed(jobsBlock(), classicPost('1', POSTS.plain));
+    const h = harness();
+    await h.controller.start();
+    await settled();
+    const jobs = document.querySelector<HTMLElement>('[componentkey="jobs-module"]')!;
+    expect(jobs.hasAttribute('data-signal-hidden')).toBe(true);
+    expect(jobs.querySelector('[data-signal-bar]')).toBeNull();
+    expect(h.classifyCalls()).toHaveLength(1); // the post only
+
+    h.controller.stop();
+    expect(jobs.hasAttribute('data-signal-hidden')).toBe(false);
   });
 });
 

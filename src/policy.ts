@@ -57,6 +57,13 @@ export function decide(c: Classification, opts: PolicyOptions): PolicyResult {
   const s = c.signals;
   const quality = opts.collapseThreshold;
   const fear = fearThreshold(quality);
+  // Personal disinterest is not low quality: evidence, hype and fear cannot override this reader's preferences.
+  if (c.interest !== undefined) {
+    const disinterest = 1 - c.interest;
+    if (disinterest >= quality) return { ...base, outcome: 'collapse', cause: 'noise', decidingScore: disinterest };
+    const outcome = c.decision === 'highlight' && opts.highlightEnabled && c.confidence >= HIGHLIGHT_CONFIDENCE ? 'highlight' : 'keep';
+    return { ...base, outcome, ...(c.decision === 'collapse' ? { veto: 'confidence' as const } : {}) };
+  }
 
   // Fear is checked first: it is a property of the post, and it deliberately bypasses the substance veto and the
   // positive-noise requirement. Absence means "not assessed", so this rule never fires on a missing value.

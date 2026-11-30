@@ -53,9 +53,15 @@ export function partitionCorrections(
     const rec = parseRecord(item.record);
     if (!rec) excluded.push({ id: item.id, reason: 'no-classification' });
     else if (rec.model !== target.model) excluded.push({ id: item.id, reason: 'different-model', model: rec.model, promptVersion: rec.promptVersion });
-    else if (!opts.anyPrompt && rec.promptVersion !== target.promptVersion) excluded.push({ id: item.id, reason: 'different-prompt', model: rec.model, promptVersion: rec.promptVersion });
+    else if (rec.promptVersion !== target.promptVersion && (!opts.anyPrompt ||
+      ((rec.promptVersion.includes('-p-') || target.promptVersion.includes('-p-')) &&
+        !(rec.promptVersion.includes('-p-') && target.promptVersion.includes('-p-') &&
+          rec.promptVersion.split('-p-')[0] === target.promptVersion.split('-p-')[0])))) {
+      excluded.push({ id: item.id, reason: 'different-prompt', model: rec.model, promptVersion: rec.promptVersion });
+    }
     // anyPrompt: the question set changed, but the quality questions did not, so earlier verdicts are still scorable
-    // against the current policy. The fear answer is simply absent on them (the rule stays inert).
+    // against the current policy. Personalized hashes under the same algorithm accumulate historical predictions:
+    // these measure what happened with each then-current pool, not a replay under today's pool.
     else included.push(toPrediction(item.id, item.label, rec));
   }
   return { included, excluded };

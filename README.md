@@ -30,7 +30,7 @@ npm run build          # outputs dist/
 1. Open `chrome://extensions`, enable **Developer mode**.
 2. **Load unpacked** → select the `dist/` folder.
 3. Pin the Signal icon, open it, expand **Model**: choose a provider preset, paste the API key, **Save**, then **Test connection** (next section).
-4. Open `https://www.linkedin.com/feed/`. It starts in **Review mode**: posts Signal would collapse or highlight get a thin annotation at the top of that post (`Signal: would collapse 93%` plus the reason), posts it would keep get only a faint `kept 90%` line (hover it for the verdict). Model-judged posts you have not marked offer one button, always the opposite of the verdict — **Interested** on a post Signal would hide, **Not interested** on one it would keep — so you can only disagree. Only promoted posts and recognised native new-position cards are hidden in Review mode; both have a **Show post** bar.
+4. Open `https://www.linkedin.com/feed/`. It starts in **Review mode**: posts Signal would collapse or highlight get a thin annotation at the top of that post (`Signal: would collapse 93%` plus the reason), posts it would keep get only a faint `kept 90%` line (hover it for the verdict). Model-judged posts you have not marked offer one button, always the opposite of the verdict — **Interested** on a post Signal would hide, **Not interested** on one it would keep — so you can only disagree. Only promoted posts, suggestion modules (“Recommended for you”, “Jobs recommended for you”) and recognised native new-position cards are hidden in Review mode; posts and career cards have a **Show post** bar, while the suggestion modules disappear outright.
 5. Use review mode for a few days, correct mistakes with **Not interested / Interested**, then open **Your corrections** in the popup to see what the current threshold would have done with the posts you corrected. Switch to **Active** when the numbers (and the "would collapse" annotations) are ones you agree with.
 
 After code changes: `npm run build`, then click reload on the extension card. `npm run dev` rebuilds on change. In an unpacked build the popup also shows a small **Reload** button that reloads the extension **and** every open LinkedIn tab (reloading the extension alone leaves the old content script orphaned in each tab, so the feed goes silent). It is hidden in a packed build.
@@ -79,21 +79,70 @@ verdict without a model call; see *Repeated templates* below.
 
 ## Using it
 
-- **Popup**: on/off switch and the installed version; a green **ON** badge on the toolbar icon in any tab where Signal is actually running (a LinkedIn feed page, with Signal on); Review / Active as a segmented control; a single **Collapse when confidence ≥ %** field; highlight on/off; **Model** (provider preset, endpoint, model picker, key; second provider, concurrency, timeout and prices under *Advanced*; Save and Test connection); **This session** (classified, cache hits, repeats, tokens, estimated cost; details on hover; this tab's collapsed/highlighted counts; clear cache); **Your corrections** (below); **Feedback** (list, Export JSONL, Reset). Light and dark follow the system theme.
+- **Popup**: green state header with on/off switch and installed version; daily filtering controls on a separate working surface; compact reports and disclosures below. A green **ON** badge appears on the toolbar icon in any tab where Signal is actually running (a LinkedIn feed page, with Signal on). Review / Active is a segmented control; a single **Collapse when confidence ≥ %** field and highlight switch remain directly accessible. **Model** contains provider preset, endpoint, model picker, key; second provider, concurrency, timeout and prices under *Advanced*; Save and Test connection. **This session** shows classified, cache hits, repeats, tokens, estimated cost; details on hover; this tab's collapsed/highlighted counts; clear cache. **Your corrections** (below); **Feedback** (list, Export JSONL, Reset). Light and dark follow the system theme; controls respect reduced-motion preferences.
 - **Your corrections**: how many posts you marked *Interested* it would have collapsed (**wrongly hidden**), and how many you marked *Not interested* it would have left up (**missed**), computed locally by the same `decide()` the feed uses and the same `score()` the evaluator uses (`src/corrections.ts`, `src/scoring.ts`). It scores corrections from your current model across prompt versions (the quality questions did not change), lists the ones it cannot score and why (no stored classification, another model), and says when a side has fewer than 10 corrections and is too few to judge. It also splits the wrongly hidden count by the rule that hid the post (fear, hype, quality, or unattributed for older corrections), so a mistake on the new axis is not read as a quality mistake.
 
 When there is at least one correction for the current model, **Apply ≥X%** fits a collapse threshold to those marks (a wrongly hidden post costs three times a miss) and applies it as the Advanced override, which also moves the fear threshold by the same offset. Fewer than 10 marks on either side still produces a fit, labelled provisional. The line under the button states the thresholds in force and, before you apply, what the change would do to wrongly hidden, caught and missed. The fit uses only posts you disagreed with, so it leans toward hiding less; clear the Advanced field to undo it. After applying, the line says only how many corrections are newer than that fit, so you can tell when there is anything new to apply.
 - **Collapsed post**: a compact bar — "Collapsed", the reason, **Show post**, **Interested**. After revealing: **Hide again**.
+- **Suggested modules**: “Recommended for you” (people) and “Jobs recommended for you” (job cards) are hidden in both modes, with no model call, no bar and no replacement row. They are suggestion blocks, not posts. Detection requires that exact heading, no post text body and no LinkedIn post id, so a post quoting either phrase is not affected, and a longer heading that merely contains it is left alone. They return when Signal is switched off or leaves the feed; LinkedIn replacing a module is picked up on the next scan.
 - **Native career announcements**: LinkedIn's English “Starting a new position” celebration cards collapse in both modes without a model call, like promotions. Detection requires native celebration artwork and its separate caption, not phrases in the author's post. **Show post / Hide again** reverses the collapse. Other languages, custom announcement images and unrecognised layouts follow normal model classification.
 - **Highlighted post**: a restrained green left edge; hover for the reason. No badges.
 - **Feed controls**: bars paint their own light/dark surface so text stays readable even when LinkedIn's theme differs from the OS. Controls wrap in narrow columns; keyboard focus follows Show/Hide and correction actions, with status announcements while the bar remains visible. If a bar disappears, focus returns to its post.
 - **Expanded post** ("…more"): judged again on its full text, once (at most 3 re-judgements per post per page load). A post you revealed, or expanded to read (you clicked in it while it was visible), is never hidden by the new verdict (it shows "Signal would collapse this · Hide" instead); text that grows without you (LinkedIn loading it in the background, a script) is re-judged but does not un-hide anything by itself. Your marks still apply, and if the new classification fails the post is left as LinkedIn drew it.
-- **Kept post**: untouched in Active mode; in Review mode a faint line — `kept 90%`, or `kept · model said collapse 62%` when the policy vetoed a collapse — plus **Interested** and **Not interested**, so feedback goes both ways on every post. The reason and the signal breakdown stay on hover.
+- **Kept post**: untouched in Active mode except for one quiet **Not interested** pill at the top of the post, with no status line; in Review mode a faint line — `kept 90%`, or `kept · model said collapse 62%` when the policy vetoed a collapse — plus **Interested** and **Not interested**, so feedback goes both ways on every post. The reason and the signal breakdown stay on hover.
 - **Repeated templates**: a post of **40+ words** whose text closely matches (estimated similarity ≥ 0.85) a post the model already judged, for the same model and prompt version, reuses that verdict instead of calling the model, so template posts ("Thrilled to announce I've joined {Company}…", "{N} lessons from hiring {N} people…") are judged once and consistently. Matching is local: a MinHash signature of 3-word chunks after removing emoji, turning every number into one token and URLs into `url` (`src/shared/similarity.ts`). Chunks are hashed with SipHash-2-4 under a random key created for your install and kept only in the service worker's storage, so nobody else can compute your signatures or craft a post to match one exactly (a genuinely near-identical post can still match; see the design notes). It is deliberately conservative: a verdict is copied only from a post the model judged itself (never from another copy, never from your marks), never when a similar post was judged a **highlight** (its substance may be in the very numbers that are ignored), and never when similar posts got different verdicts; if a similar post is still waiting for the model, the new one waits for that answer. Shorter posts only ever match exactly. Measured on the fixture set (`npm run eval -- --file eval/repeats.jsonl --mode repeats`): all 7 template families held together, 0 of 8 hard negatives matched, 0 matched pairs with different labels. Measured match rate for a swapped single-word name: ~61% at 40 words, ~95% at 50, ~100% from 60 (a two-word name: ~8% at 40 words, where it is genuinely below the threshold, ~82% at 60, ~100% at 80); swapped numbers and emoji always match. The signature has 256 values (16 bits each), so posts whose exact similarity is just below the threshold are rarely matched by chance (~2% at 0.80) and clear repeats are rarely missed (~0.5% at 0.90). A copied verdict shows a second line, *≈ Same template as a post judged earlier · Judge separately* (similarity on hover); **Judge separately** asks the model about that post (one call) and keeps it visible if you had revealed or were reading it. A post you marked, revealed or are reading is never changed by a match, and a post that already has its own verdict is re-judged by the model (not matched) when its text grows. Turn it off under **Model › Advanced › Recognise repeated templates** (applies on Save). The popup counts **repeats** separately from cache hits.
-- **Feedback** is stored only in this browser (`chrome.storage.local`), one entry per correction (`fb:<fingerprint>`; feedback saved by older versions in a single map is migrated automatically on first use, in ~1 MB steps so it fits within Chrome's 10 MB storage quota, without losing entries; the migration runs in the background, so the popup and the feed work immediately; if there is not enough room, older entries keep working from the old map and the migration finishes on a later start), keyed by content fingerprint, applies instantly (also to identical reshares), and each override has **Undo**. "Not interested" collapses even in Review mode. Nothing is uploaded or used for training.
+- **Feedback** is persisted in this browser (`chrome.storage.local`), one entry per correction (`fb:<fingerprint>`; feedback saved by older versions in a single map is migrated automatically on first use, in ~1 MB steps so it fits within Chrome's 10 MB storage quota, without losing entries; the migration runs in the background, so the popup and the feed work immediately; if there is not enough room, older entries keep working from the old map and the migration finishes on a later start), keyed by content fingerprint, applies instantly (also to identical reshares), and each override has **Undo**. "Not interested" collapses even in Review mode. Selected marks are sent as request examples as described below; Signal does not train model weights.
 - **Export** writes `signal-feedback.jsonl` in the same format the evaluator reads, so your corrections become your personal test set. Each correction carries the classification it corrected (`classification`, `model`, `prompt_version`), so `npm run eval -- --file signal-feedback.jsonl --mode stored` re-scores it with no API calls. A correction on a copied verdict also carries `repeat_of` (the judged post's content fingerprint) and `repeat_similarity`; "Your corrections" and `--mode stored` count those separately. Feedback saved by older versions has no stored classification: it still shows, exports (as before) and can be re-classified with `--mode llm`, but the popup and `--mode stored` leave it out and say so.
 
-There is one collapse threshold: the model must be at least **80% confident** that a post is noise, and a post collapses as a fear appeal at **90%** (the collapse threshold plus a fixed 0.10). Both are starting points, not calibrated probabilities; the field in the popup and the corrections fit change the first, and fear follows it.
+### Personal interest prototype
+
+All annotations accumulate in one local pool, including single-post additions. With at least **three distinct usable
+marks including both Interested and Not interested**, Signal retrieves up to five relevant examples from that entire
+pool (up to two Interested and three Not interested, at most 1,500 characters each) alongside each new post
+to your configured decision provider, including the backup if used. Examples stay in request state, never instructions.
+The target post and truncated/expanded copies are excluded before selection; too few examples means generic filtering.
+This uses your marks across models and prompt versions: the human label, not its old model judgment, is the example.
+Retrieval ranks shared words by rarity in your annotation pool, with length normalization. Recency only breaks ties
+or fills slots when no vocabulary overlaps. Older annotations remain eligible indefinitely, until you undo or reset them.
+This is lexical retrieval, not semantic embeddings: it can miss synonyms. Selection runs locally, without another API call.
+
+Personalized decisions use the probability that **you** would be interested. A post collapses when `1 − interest`
+meets your existing collapse threshold. Generic substance, hype and fear rules do not override personal preferences;
+a hyped post you would like can stay, and a substantive post you would not read can collapse. Highlights require both
+personal interest and a standout judgment of at least 0.60. Your explicit marks still override identical posts.
+Without enough examples, all generic rules below remain unchanged. Resetting feedback removes personalization.
+
+Exact example text and labels are hashed into the prompt identity stored with every classification. Exact caches,
+repeated-template reuse and in-flight deduplication are scoped to that identity. Feedback saves/undo/reset cancel stale
+work and refresh open tabs, using a separate identity for the full pool so additions outside the shortlist are noticed.
+Reports and calibration accumulate **historical predictions across example sets under the same personalization
+algorithm**. They do not mix generic judgments or older algorithms. Those historical counts measure what happened
+with each then-current pool, not what today's pool would predict on every old post. No threshold changes automatically.
+Personalized collapses use the existing `noise` attribution bucket, but retain `interest` and a reader-specific reason.
+
+Learning check (OpenCode Go `jev-1.14`, refreshed export of 100 annotations: 88 Not interested, 12 Interested;
+all earlier 76 retained, plus 24 newer Not interested marks):
+each post was evaluated with its own text and truncated/expanded duplicates removed from the pool **before** example
+selection. At the unchanged 0.80 threshold:
+
+| Method | Unwanted caught | Liked wrongly hidden |
+|---|---:|---:|
+| Generic | 2/88 | 2/12 |
+| Recent-only examples | 4/88 | 0/12 |
+| Relevant examples from cumulative pool | 4/88 | 0/12 |
+
+Retrieval did **not** beat recent-only at 0.80 on this refreshed dataset. At exploratory 0.70, retrieval caught 16/88
+versus recent-only 13/88, both hiding 0/12 liked posts. At 0.60, retrieval caught 35/88 but hid 3/12 liked posts.
+No threshold was fitted or applied. All three runs had zero failures, and all 300 per-target exclusion audits passed.
+Input tokens per post: generic ~986, recent-only ~2,251, retrieval ~2,278; median latency ~368 / 374 / 373 ms.
+Raw predictions and per-target example audits are saved under `eval/results/`.
+These are correction-selected annotations, not unbiased feed accuracy; twelve positive marks are a small sample.
+Leave-one-out uses other marks from the full snapshot, including later annotations, so this is not a chronological
+test of future performance. TypeSafe direct and the live extension were not verified in this experiment.
+
+There is one collapse threshold: the model must be at least **80% confident** that a post is noise (or personally
+uninteresting with examples), and in generic mode a post collapses as a fear appeal at **90%** (the collapse threshold
+plus a fixed 0.10). These are starting points; the field in the popup and the corrections fit change the first.
 
 These are calibrated on **102 posts of a real `/feed/foryou/`** (one Jev call each), because a real feed's posts score far
 lower on the model's confidence than synthetic ones (median 0.65): at 0.60 it hides 22 of 102 posts — all recruitment,
@@ -175,6 +224,10 @@ npm run eval -- --split test                      # only after you stop tuning o
 npm run eval -- --file my-feedback.jsonl           # your exported feedback / hand-labeled posts
 npm run eval -- --rescore eval/results/<file>.json # re-score thresholds with no API calls
 npm run eval -- --file signal-feedback.jsonl --mode stored  # score exported feedback from its stored classifications, no API calls
+npm run eval -- --file signal-feedback.jsonl --examples signal-feedback.jsonl # select examples, exclude them from held-out evaluation
+npm run eval -- --file signal-feedback.jsonl --examples signal-feedback.jsonl --generic # fresh generic comparison on the same holdout
+npm run eval -- --file signal-feedback.jsonl --examples signal-feedback.jsonl --leave-one-out # retrieve from all other annotations for every target
+npm run eval -- --file signal-feedback.jsonl --examples signal-feedback.jsonl --leave-one-out --recent # recency-only control on identical targets
 npm run eval -- --mode baseline --split test       # keyword baseline, no API
 npm run eval -- --file eval/repeats.jsonl --mode repeats  # which rows count as the same template, no API
 ```

@@ -6,6 +6,8 @@
  *
  * Options: --split dev|test | --file path.jsonl   --mode llm|baseline|stored   --concurrency N
  *          --limit N   --in-price USD/1M   --out-price USD/1M   --rescore results/file.json
+ *          --examples feedback.jsonl [--generic]   fixed examples excluded from holdout; --generic compares without personalization
+ *          --leave-one-out [--recent]   retrieve from all other marks; --recent compares recency-only examples
  * Raw predictions are written to eval/results/ so thresholds can be re-scored offline (--rescore).
  *
  * --mode stored scores exported feedback (popup "Export JSONL") from the classifications stored with it:
@@ -26,6 +28,8 @@ import { TaskQueue } from '../src/classifier/queue';
 import { MIN_PER_SIDE, correctionReport, groupCorrections, rowsToInputs } from '../src/corrections';
 import { prepareInput } from '../src/shared/post';
 import { repeatReport } from './repeats';
+import { readerVersion, sameExample, selectExamples } from '../src/classifier/personalization';
+import type { FeedbackEntry } from '../src/shared/types';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -43,6 +47,23 @@ async function main() {
   } else {
     const file = opt('file') ?? `eval/${opt('split') ?? 'dev'}.jsonl`;
     let rows: Row[] = loadDataset(file, { requireFear: mode === 'llm' });
+    const examplesFile = opt('examples');
+    const leaveOneOut = args.includes('--leave-one-out');
+    if (leaveOneOut && !examplesFile) throw new Error('--leave-one-out requires --examples.');
+    const examplePool = examplesFile ? Object.fromEntries(loadDataset(examplesFile).map((r, i) => {
+      const at = (r as Row & { at?: number | string }).at;
+      return [r.id, { verdict: r.label === 'collapse' ? 'collapse' : 'keep', sample: r.text,
+        at: typeof at === 'number' ? at : typeof at === 'string' ? Date.parse(at) : i }];
+    })) as Record<string, FeedbackEntry> : {};
+    const readerExamples = selectExamples(examplePool);
+    if (examplesFile && !readerExamples.length) throw new Error('Need at least three distinct examples, including Interested and Not interested.');
+    if (readerExamples.length && !leaveOneOut) {
+      const before = rows.length;
+      rows = rows.filter((r) => !readerExamples.some((e) => sameExample(e.text, r.text)));
+      console.log(`reader examples: ${readerExamples.length}; excluded ${before - rows.length} training/duplicate rows from evaluation`);
+      console.log('Note: correction-selected labels are not unbiased feed-wide accuracy; thresholds below are exploratory, not a fit.');
+    }
+    if (leaveOneOut) console.log('leave-one-out: target and truncated/expanded duplicates excluded from the pool BEFORE retrieval; no target labels sent');
     const limit = Number(opt('limit') ?? 0);
     if (limit > 0) rows = rows.slice(0, limit);
     console.log(`dataset ${file}: ${rows.length} rows (${rows.filter((r) => r.source === 'synthetic').length} synthetic)`);
@@ -57,14 +78,20 @@ async function main() {
         model: process.env.SIGNAL_MODEL ?? '',
         apiKey: process.env.SIGNAL_API_KEY ?? '',
         timeoutMs: 60_000,
+        readerExamples: args.includes('--generic') ? [] : readerExamples,
       };
       if (!cfg.endpoint || !cfg.model) throw new Error('Set SIGNAL_ENDPOINT and SIGNAL_MODEL (and SIGNAL_API_KEY unless local).');
       const queue = new TaskQueue(Number(opt('concurrency') ?? 3));
+      const exampleAudit: Record<string, { examples: typeof readerExamples; promptVersion: string }> = {};
       preds = await Promise.all(
         rows.map((row) =>
           queue.run(row.id, async (): Promise<Prediction> => {
             try {
-              const out = await classifyPost(cfg, prepareInput(toInput(row)));
+              const input = prepareInput(toInput(row));
+              const pool = leaveOneOut ? Object.fromEntries(Object.entries(examplePool).filter(([, e]) => !sameExample(e.sample, input.text))) : examplePool;
+              const examples = args.includes('--generic') ? [] : leaveOneOut ? selectExamples(pool, args.includes('--recent') ? undefined : input) : readerExamples;
+              exampleAudit[row.id] = { examples, promptVersion: await readerVersion(examples) };
+              const out = await classifyPost({ ...cfg, readerExamples: examples }, input);
               return { row, classification: out.classification, latencyMs: out.latencyMs, promptTokens: out.promptTokens, completionTokens: out.completionTokens, httpRequests: out.httpRequests };
             } catch (e) {
               return { row, classification: null, error: (e as Error).message };
@@ -74,7 +101,11 @@ async function main() {
       );
       mkdirSync('eval/results', { recursive: true });
       const path = `eval/results/${mode}-${cfg.model.replace(/[^\w.-]+/g, '_')}-${Date.now()}.json`;
-      writeFileSync(path, JSON.stringify({ model: cfg.model, predictions: preds }, null, 1));
+      writeFileSync(path, JSON.stringify({
+        model: cfg.model, promptVersion: leaveOneOut ? PROMPT_VERSION : await readerVersion(cfg.readerExamples),
+        readerExamples: leaveOneOut ? undefined : cfg.readerExamples, holdoutExamples: leaveOneOut ? undefined : readerExamples,
+        leaveOneOut, retrieval: args.includes('--generic') ? 'generic' : args.includes('--recent') ? 'recent' : 'lexical', exampleAudit, predictions: preds,
+      }, null, 1));
       console.log(`raw predictions saved to ${path} (contain post text; git-ignored)`);
     }
   }

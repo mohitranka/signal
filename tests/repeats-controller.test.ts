@@ -169,12 +169,13 @@ describe('showing a copied verdict', () => {
     expect(buttonsOf('1')).toEqual(['Judge separately', 'Not interested']);
   });
 
-  it('Active, copied keep: nothing shown, like any kept post', async () => {
+  it('Active, copied keep: only Not interested, like any kept post', async () => {
     document.body.innerHTML = feed(classicPost('1', TEXT.copiedKeep));
     const h = harness();
     await h.controller.start();
     await settled();
-    expect(barOf('1')).toBeNull();
+    expect(barOf('1')!.classList.contains('mark-only')).toBe(true);
+    expect(buttonsOf('1')).toEqual(['Not interested']);
     expect(hidden('1')).toBe(false);
   });
 
@@ -236,7 +237,7 @@ describe('"Judge separately"', () => {
     expect(noteOf('1')).toBeNull();
   });
 
-  it('if its own verdict is keep, the post is shown untouched', async () => {
+  it('if its own verdict is keep, the post is shown with only Not interested', async () => {
     document.body.innerHTML = feed(classicPost('1', TEXT.copiedBait));
     const h = harness({}, (t, own) => (own ? cls() : base(t, own)));
     await h.controller.start();
@@ -244,7 +245,7 @@ describe('"Judge separately"', () => {
     click('1', 'Judge separately');
     await settled();
     expect(hidden('1')).toBe(false);
-    expect(barOf('1')).toBeNull();
+    expect(barOf('1')!.classList.contains('mark-only')).toBe(true);
   });
 
   it('if it fails, the post is left as LinkedIn drew it', async () => {

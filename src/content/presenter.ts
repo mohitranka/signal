@@ -47,44 +47,48 @@ export interface Actions {
 const CSS = `
 :host { all: initial; display: block; }
 .bar {
-  --fg: #5e6670; --strong: #1c1f23; --surface: #ffffff; --border: #e0e3e7; --hover: #f1f3f5;
-  --accent: #2f7d6d; --danger: #c2413a; --neutral: #a4abb3; --focus: #0a66c2;
+  --fg: #52665c; --strong: #263d35; --surface: #ffffff; --border: #b9cbbf; --hover: #dce8e0;
+  --neutral: #52665c; --focus: #256b56;
   font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--fg);
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 4px; margin: 0 0 2px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 8px 5px; margin: 0 0 2px;
   background: var(--surface);
 }
-.label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--strong); min-width: 0; overflow-wrap: anywhere; }
-.label::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--neutral)); flex: none; }
-.reason { flex: 1 1 auto; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.label { display: inline-flex; align-items: center; color: var(--strong); font-size: 12px; font-weight: 600;
+  min-width: 0; overflow-wrap: anywhere; }
+.reason { flex: 1 1 160px; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 button {
   all: unset; cursor: pointer; white-space: nowrap; font-weight: 600; font-size: 12px; color: var(--strong);
-  padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+  padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+  box-sizing: border-box; min-height: 28px;
 }
-button:first-of-type { margin-left: auto; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 button:hover { background: var(--hover); }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.bar.collapsed { --dot: var(--danger); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px 10px 14px; margin: 0 0 8px; }
-.review.highlight { --dot: var(--accent); }
-.review.collapse { --dot: var(--danger); }
-.bar.quiet { justify-content: flex-end; padding: 0 4px 4px; }
+/* A hidden post leaves the smallest possible trace: one compact line, no band, tick or state colour. */
+.bar.collapsed { padding: 3px 8px 5px; }
+.bar.collapsed .reason { -webkit-line-clamp: 1; }
+.bar.quiet { justify-content: flex-end; padding: 3px 8px 4px; margin: 0 0 2px; }
+.bar.mark-only { padding: 0 8px 2px; }
 .bar.quiet .why { font-size: 11.5px; color: var(--fg); margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Quiet through the row's label and spacing only; never through the pill, which stays the same weight, size and
    contrast as every other Signal button (finding G: text stays >= 4.5:1), and never through opacity. */
 .bar.quiet button { transition: background-color .12s, border-color .12s; }
 .bar.quiet button:hover, .bar.quiet button:focus-visible { border-color: var(--neutral); }
-.bar.has-note { flex-wrap: wrap; row-gap: 2px; }
-.bar.has-note .reason { flex: 1 1 0; }
-.bar .note { flex: 1 0 100%; order: 10; font-size: 11.5px; color: var(--fg); padding-left: 15px; }
-.bar .note::before { content: "≈"; font-weight: 700; margin-right: 5px; margin-left: -12px; }
+.bar.has-note { flex-wrap: wrap; row-gap: 0; }
+.bar .note { flex: 1 0 100%; order: 10; font-size: 11.5px; color: var(--fg); padding-top: 8px; border-top: 1px solid var(--border); }
+.bar .note::before { content: "≈"; font-weight: 700; margin-right: 6px; }
 .bar .note .link { all: unset; cursor: pointer; font-weight: 600; color: var(--strong); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
 .bar .note .link:hover { text-decoration-color: currentColor; }
 .bar .note .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 2px; }
 .bar .note .busy { font-weight: 600; }
-.bar.quiet.has-note { flex-wrap: wrap; }
-.bar.quiet .note { flex: 1 1 auto; order: 0; padding-left: 12px; font-size: 11px; }
+.bar.quiet .note { order: 0; flex: 1 1 auto; padding-top: 0; border-top: 0; font-size: 11px; }
 .status { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+::selection { background: var(--hover); color: var(--strong); }
 @media (prefers-color-scheme: dark) {
-  .bar { --fg: #a9b0b8; --strong: #e7e9ec; --surface: #1e2226; --border: #363b41; --hover: #2a2f34; --accent: #5cbfa8; --danger: #ff8a80; --neutral: #6f7680; --focus: #70b5f9; }
+  .bar { --fg: #aec2b4; --strong: #e8f0ea; --surface: #202f28; --border: #4a6153; --hover: #2b3c32; --neutral: #aec2b4; --focus: #a0d9bb; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none !important; }
 }
 `;
 
@@ -174,7 +178,8 @@ export class Presenter {
       if (post.title.startsWith('Signal: ')) post.removeAttribute('title');
     }
 
-    const needsBar = collapsed || view.revealed || view.source === 'user' || view.review;
+    // Active mode keeps or highlights a post, but still offers the one opposing action without a status row.
+    const needsBar = collapsed || view.revealed || view.source === 'user' || view.review || view.outcome !== 'collapse';
     if (!needsBar) return this.removeHost(post);
 
     // Inside the post whenever the post itself is still visible, so the bar reads as part of that post rather
@@ -288,6 +293,8 @@ export class Presenter {
     };
 
     const bar = el('div', 'bar');
+    // Actions keep their own group so a narrow feed moves them together instead of orphaning one button per row.
+    const actions = el('div', 'actions');
     // The reason is clamped to two lines; the full text stays available on hover (attribute text, never HTML).
     const reason = (t: string) => {
       const r = el('span', 'reason', t);
@@ -320,6 +327,9 @@ export class Presenter {
       bar.classList.add('collapsed');
       const promoted = view.source === 'promoted';
       const announcement = view.source === 'announcement';
+      if (promoted) bar.classList.add('promoted');
+      else if (announcement) bar.classList.add('announcement');
+      else if (view.source === 'user') bar.classList.add('user');
       const reasonText = promoted
         ? 'Promoted by an advertiser.'
         : announcement
@@ -331,30 +341,49 @@ export class Presenter {
       // hidden by fear is never mistaken for ordinary noise.
       const named = view.cause === 'fear' || view.cause === 'hype';
       bar.appendChild(el('span', 'label', `${promoted ? 'Promoted' : announcement ? 'Career announcement' : 'Collapsed'}${named ? ` · ${causeWord(view.cause!)}` : ''}`));
-      reason(reasonText);
+      // "Promoted" already says it: repeating "Promoted by an advertiser" made the quietest row the most verbose.
+      if (!promoted) reason(reasonText);
       bar.title = reasonText;
-      bar.appendChild(btn('Show post', 'show'));
+      actions.appendChild(btn('Show post', 'show'));
       // One button, always the opposite of the verdict: you can only disagree with Signal.
-      if (view.source === 'model') bar.appendChild(btn('Interested', 'keep'));
-      else if (view.source === 'user') bar.appendChild(btn('Undo', 'undo'));
+      if (view.source === 'model') actions.appendChild(btn('Interested', 'keep'));
+      else if (view.source === 'user') actions.appendChild(btn('Undo', 'undo'));
+      bar.appendChild(actions);
       note();
       return bar;
     }
 
     if (view.source === 'user') {
+      bar.classList.add('user');
       bar.appendChild(el('span', 'label', view.outcome === 'collapse' ? 'Marked not interested' : 'Marked interested'));
-      if (view.outcome === 'collapse') bar.appendChild(btn('Hide again', 'hide'));
-      bar.appendChild(btn('Undo', 'undo'));
+      if (view.outcome === 'collapse') actions.appendChild(btn('Hide again', 'hide'));
+      actions.appendChild(btn('Undo', 'undo'));
+      bar.appendChild(actions);
       return bar;
     }
 
     if (view.revealed) {
+      bar.classList.add('revealed');
+      if (view.source === 'announcement') bar.classList.add('announcement');
       const expanded = view.visibleBecause === 'expanded';
       bar.appendChild(el('span', 'label', view.source === 'announcement' ? 'Career announcement' : expanded ? 'Signal would collapse this' : 'Collapsed by Signal'));
       reason(view.reason);
-      bar.appendChild(btn(expanded ? 'Hide' : 'Hide again', 'hide'));
-      if (view.source !== 'announcement') bar.appendChild(btn('Interested', 'keep'));
+      actions.appendChild(btn(expanded ? 'Hide' : 'Hide again', 'hide'));
+      if (view.source !== 'announcement') actions.appendChild(btn('Interested', 'keep'));
+      bar.appendChild(actions);
       note();
+      return bar;
+    }
+
+    // Active mode, kept or highlighted: one small opposing action, no status row competing with the feed.
+    if (!view.review && view.source === 'model') {
+      bar.classList.add('quiet', 'mark-only');
+      const summary = `${view.outcome === 'highlight' ? 'Signal highlighted this post' : 'Signal kept this post'}: ${view.reason}`;
+      const not = btn('Not interested', 'lowQuality');
+      not.title = summary;
+      not.setAttribute('aria-label', `Mark not interested. ${summary}`);
+      actions.appendChild(not);
+      bar.appendChild(actions);
       return bar;
     }
 
@@ -377,7 +406,8 @@ export class Presenter {
       const not = btn('Not interested', 'lowQuality');
       not.title = summary; // attribute text, never parsed as HTML
       not.setAttribute('aria-label', `Mark not interested. ${summary}`);
-      bar.appendChild(not);
+      actions.appendChild(not);
+      bar.appendChild(actions);
       return bar;
     }
 
@@ -393,8 +423,9 @@ export class Presenter {
     bar.appendChild(el('span', 'label', `Signal: ${verdict}${decided}`));
     reason(view.reason);
     // The opposite of the verdict again: confirm a highlight is noise, or rescue a collapse.
-    if (view.outcome === 'highlight') bar.appendChild(btn('Not interested', 'lowQuality'));
-    else bar.appendChild(btn('Interested', 'keep'));
+    if (view.outcome === 'highlight') actions.appendChild(btn('Not interested', 'lowQuality'));
+    else actions.appendChild(btn('Interested', 'keep'));
+    bar.appendChild(actions);
     note();
     return bar;
   }

@@ -27,6 +27,8 @@ export interface Classification {
    * It is never defaulted, because a neutral 0.5 could not be told apart from an assessed value.
    */
   fear?: number;
+  /** Personalized probability of interest; absent for generic judgments. */
+  interest?: number;
 }
 
 /**
@@ -91,7 +93,7 @@ export interface Settings {
 }
 
 /** Settings as exposed to content scripts and the popup: the API key never leaves the background. */
-export type PublicSettings = Omit<Settings, 'apiKey' | 'backupApiKey'> & { hasApiKey: boolean; hasBackupKey?: boolean };
+export type PublicSettings = Omit<Settings, 'apiKey' | 'backupApiKey'> & { hasApiKey: boolean; hasBackupKey?: boolean; readerVersion?: string };
 
 export type ErrorKind =
   | 'config'

@@ -1,0 +1,133 @@
+{
+  "title": "Signal: quiet, legible control",
+  "question": "Choose a direction for the popup and feed controls. Existing functions stay unchanged.",
+  "options": [
+    {
+      "id": "assigned",
+      "label": "Proof marks",
+      "kicker": "THE ROLL",
+      "lineage": "Professional publishing and manuscript annotations",
+      "thesis": "Filtering state reads first; a blue margin rule ties the current choice to its feed annotation.",
+      "palette": ["#eaf0f7", "#203b5a", "#275c91", "#ffffff", "#a33d44"],
+      "materials": ["flat blue ink", "clear white working surface"],
+      "viewport": "Signal and live state above Review/Active, compact threshold, quiet session figures, then secondary disclosures.",
+      "risk": "Blue can feel familiar; precise hierarchy and the joined margin rule must carry identity.",
+      "raised": [
+        {"from": "Emission rail", "raise": "Selection stays recognizable through line weight and text, not color alone."},
+        {"from": "Timetable rack", "raise": "Small data remains aligned and readable instead of becoming tiny decorative tiles."},
+        {"from": "Monochrome marketing", "raise": "Remove redundant frames so working content owns the available space."},
+        {"from": "Factory sleeve", "raise": "Commit to one coherent type and ink hierarchy across popup and shadow-root bars."},
+        {"from": "Transit mural", "raise": "Each persistent state has an explicit label and stable location."}
+      ],
+      "html": ".impeccable/mocks/decision/assigned.html",
+      "htmlFrame": "360x600",
+      "comp": ".impeccable/mocks/decision/assigned.png"
+    },
+    {
+      "id": "pick",
+      "label": "Library wayfinding",
+      "kicker": "IMPECCABLE’S PICK",
+      "lineage": "Public library shelf signage",
+      "thesis": "Deep green sign-band, generous labels, and quiet grouped controls make daily filtering immediately readable.",
+      "palette": ["#174f43", "#e8f0ec", "#ffffff", "#263d35"],
+      "materials": ["enamel sign color", "clear shelf labels"],
+      "viewport": "Green state header, standard segmented mode, threshold row, grouped reports beneath.",
+      "risk": "Familiar green utility UI; closest to the current extension’s visual vocabulary.",
+      "html": ".impeccable/mocks/decision/pick.html",
+      "htmlFrame": "360x600",
+      "comp": ".impeccable/mocks/decision/pick.png"
+    },
+    {
+      "id": "boarding",
+      "label": "Departure clarity",
+      "verdict": "competitive",
+      "lineage": "Boarding-pass typography and gate-board density",
+      "thesis": "A strong ink header and column-aligned numbers make state and session data easy to locate.",
+      "palette": ["#253444", "#eff2f4", "#ffffff", "#995300"],
+      "materials": ["neutral information panels", "tabular figures"],
+      "viewport": "Standard settings shell with mode first and session numbers in a compact aligned band.",
+      "case": "Matches product clarity; weaker audience identification because travel is unrelated to feed curation.",
+      "risk": "Must avoid ticket perforations, flight codes, or a novelty departure-board layout.",
+      "html": ".impeccable/mocks/decision/boarding.html",
+      "htmlFrame": "360x600",
+      "comp": ".impeccable/mocks/decision/boarding.png",
+      "hero": "https://impeccable.style/worlds/cards/vernacular-ephemera-boarding-pass-and-gate-board-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/vernacular-ephemera-boarding-pass-and-gate-board.webp"
+    },
+    {
+      "id": "emission",
+      "label": "Emission rail",
+      "verdict": "declined",
+      "thesis": "Charcoal and line-weight states translated into standard filtering controls.",
+      "palette": ["#25292d", "#edece4", "#f0c751"],
+      "materials": ["flat graphite", "fine state lines"],
+      "viewport": "Dark settings shell with a continuous selection rule beside existing controls.",
+      "case": "Loses audience identification and clarity: nighttime spectroscopy implies precision this personal model cannot guarantee.",
+      "kept": "State must remain readable without hue.",
+      "risk": "Instrument costume and forced darkness distract from daily reading."
+    },
+    {
+      "id": "timetable",
+      "label": "Timetable rack",
+      "verdict": "declined",
+      "thesis": "Goldenrod and compact schedule typography applied to ordinary settings.",
+      "palette": ["#e9bd43", "#33434d", "#fffdf2"],
+      "materials": ["flat goldenrod", "dense column rhythm"],
+      "viewport": "Standard controls over a warm shell, with aligned session figures.",
+      "case": "Loses both axes: single-size ranking and high visual energy conflict with quiet state-first operation.",
+      "kept": "Aligned numerical density without tiny tiles.",
+      "risk": "Timetable styling can overpower a small popup."
+    },
+    {
+      "id": "monochrome",
+      "label": "Monochrome proof",
+      "verdict": "declined",
+      "thesis": "Near-white panels and sparse ink framing for working controls.",
+      "palette": ["#f6f7f8", "#202328", "#385d77"],
+      "materials": ["fine neutral scale", "flat borders"],
+      "viewport": "Ordinary mode and threshold controls followed by compact reports.",
+      "case": "Loses both axes: marketing proof rhythm does not fit a settings task or replace the incumbent identity.",
+      "kept": "Remove redundant frames.",
+      "risk": "Generic utility screen without a meaningful signature."
+    },
+    {
+      "id": "factory",
+      "label": "Catalog sleeve",
+      "verdict": "declined",
+      "thesis": "Matte ink with disciplined type for standard popup controls.",
+      "palette": ["#17191c", "#f2f2ee", "#bdd0e0"],
+      "materials": ["matte ink", "strict type hierarchy"],
+      "viewport": "Dark settings shell with clearly labeled mode, threshold and reports.",
+      "case": "Loses both axes: encoded music-catalog identity obscures a product whose settings need literal labels.",
+      "kept": "One coherent ink hierarchy across surfaces.",
+      "risk": "Unlabeled or hover-only states would make settings inaccessible."
+    },
+    {
+      "id": "transit",
+      "label": "Transit mural",
+      "verdict": "declined",
+      "thesis": "Midnight-blue and porcelain type with sharply distinguished state colors.",
+      "palette": ["#142d4c", "#f1f4f6", "#cb4f41", "#d6ad48"],
+      "materials": ["flat enamel color", "clear destination labels"],
+      "viewport": "Standard settings with persistent state labels and a firm blue shell.",
+      "case": "Loses both axes: routes and transfers have no equivalent in this single-feed control.",
+      "kept": "Stable locations and explicit labels for state.",
+      "risk": "Multi-color routing becomes decoration rather than useful information."
+    }
+  ],
+  "reroll": {"registers": ["safer", "bolder"]},
+  "buildPath": {"value": "code", "toggle": true},
+  "canon": true,
+  "canonCard": {
+    "label": "Category standard",
+    "thesis": "Conventional extension settings, executed cleanly.",
+    "palette": ["#ffffff", "#20242b", "#3467a5"],
+    "materials": ["neutral cards", "standard controls"],
+    "viewport": "Title, stacked settings card, provider details and session reports.",
+    "risk": "Intentionally familiar; little distinct visual identity.",
+    "html": ".impeccable/mocks/decision/canon.html",
+    "htmlFrame": "360x600",
+    "comp": ".impeccable/mocks/decision/canon.png"
+  },
+  "steer": true
+}

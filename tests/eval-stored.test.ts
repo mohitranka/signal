@@ -85,6 +85,21 @@ describe('npm run eval -- --mode stored', () => {
     return spawnSync(process.execPath, ['--import', resolve('tests/fixtures/no-network.mjs'), bundle, ...args], { env, encoding: 'utf8', cwd: resolve('.') });
   };
 
+  it('excludes selected training examples and expanded duplicates from the held-out set', () => {
+    const training = [
+      row('old', 'collapse', { text: 'Old negative', at: '2026-01-01T00:00:00Z' }),
+      row('liked', 'keep', { text: 'Liked security story', at: '2026-02-01T00:00:00Z' }),
+      row('negative-a', 'collapse', { text: 'Negative alpha', at: '2026-02-01T00:00:00Z' }),
+      row('negative-b', 'collapse', { text: 'Negative beta', at: '2026-02-02T00:00:00Z' }),
+      row('negative-c', 'collapse', { text: 'Negative gamma', at: '2026-02-03T00:00:00Z' }),
+    ];
+    const file = write('personal-holdout.jsonl', [...training, row('expanded', 'keep', { text: 'Liked security story expanded text' }), row('unseen', 'keep', { text: 'Unseen target' })]);
+    const r = run('--file', file, '--examples', write('training.jsonl', training), '--mode', 'baseline');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('reader examples: 4; excluded 5 training/duplicate rows');
+    expect(r.stdout).toContain('2 rows (0 synthetic)');
+  });
+
   it('scores exported feedback from the stored classifications, with no API calls', () => {
     const r = run('--file', write('export.jsonl', exported), '--mode', 'stored');
     expect(r.stderr).not.toContain('NETWORK ACCESS ATTEMPTED');
@@ -99,6 +114,17 @@ describe('npm run eval -- --mode stored', () => {
     expect(out).toContain('left out (no stored classification): 1');
     expect(out).toContain('user-g');
     expect(out).not.toContain('raw predictions saved');
+  });
+
+  it('leave-one-out keeps evaluation rows but excludes each target from its training pool', () => {
+    const file = write('loo.jsonl', exported);
+    const r = run('--file', file, '--examples', file, '--leave-one-out', '--mode', 'baseline');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('target and truncated/expanded duplicates excluded from the pool BEFORE retrieval');
+    expect(r.stdout).toContain('8 rows (0 synthetic)');
+    const bad = run('--file', file, '--leave-one-out', '--mode', 'baseline');
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain('--leave-one-out requires --examples');
   });
 
   it('prints corrections on copied verdicts separately (T10)', () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isFeedRoute, linkedinAdapter } from '../src/adapter/linkedin';
-import { careerAnnouncementExtra, classicPost, feed, linkExtra, promotedExtra, repostExtra, sduiPost } from './fixtures/feed';
+import { careerAnnouncementExtra, classicPost, feed, jobsBlock, linkExtra, promotedExtra, recommendedBlock, repostExtra, sduiPost } from './fixtures/feed';
 
 const mount = (html: string) => {
   document.body.innerHTML = html;
@@ -75,6 +75,26 @@ describe('linkedin adapter', () => {
 
   it('does not treat non-post list items (no text body) as posts', () => {
     expect(mount(`<div role="list"><div role="listitem"><a href="/in/x/">Suggested person</a></div></div>`)).toHaveLength(0);
+  });
+
+  it('finds the "Recommended for you" and "Jobs recommended for you" modules, but not posts quoting them', () => {
+    document.body.innerHTML = feed(
+      recommendedBlock(),
+      jobsBlock(),
+      classicPost('8', 'Recommended for you sounds helpful, but here is why it is not.'),
+      classicPost('9', 'Jobs recommended for you is a phrase I keep seeing in my feed today.'),
+    );
+    expect(linkedinAdapter.findRecommended(document).map((el) => el.getAttribute('componentkey'))).toEqual([
+      'recommended-module',
+      'jobs-module',
+    ]);
+    expect(linkedinAdapter.findPosts(document)).toHaveLength(2);
+  });
+
+  it('does not hide a module whose heading only contains the phrase', () => {
+    const loose = jobsBlock().replace('Jobs recommended for you', 'Jobs recommended for you and 12 others');
+    document.body.innerHTML = feed(loose);
+    expect(linkedinAdapter.findRecommended(document)).toEqual([]);
   });
 
   it('never mutates the DOM it reads', () => {

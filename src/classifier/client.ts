@@ -1,6 +1,7 @@
 import type { Classification, ErrorKind, PostInput } from '../shared/types';
 import { ParseError } from './parse';
 import { parseSystemOne, systemOneBody, systemOneUrl } from './systemone';
+import type { ReaderExample } from './personalization';
 
 /**
  * Signal speaks one API: the System One decision API (TypeSafe, or OpenCode Go on the same protocol). A request
@@ -24,6 +25,7 @@ export interface ClientConfig {
   timeoutMs: number;
   /** Ask the fear question. false when Test connection recorded that the provider rejects or omits it. */
   fearSupported?: boolean;
+  readerExamples?: ReaderExample[];
 }
 
 export interface ClientDeps {
@@ -100,7 +102,7 @@ async function attempt(
       res = await fetchImpl(systemOneUrl(cfg.endpoint), {
         method: 'POST',
         headers,
-        body: JSON.stringify(systemOneBody(cfg.model, input, cfg.fearSupported !== false)),
+        body: JSON.stringify(systemOneBody(cfg.model, input, cfg.fearSupported !== false, cfg.readerExamples)),
         signal: ctrl.signal,
         credentials: 'omit',
       });
@@ -137,7 +139,7 @@ async function attempt(
     }
     try {
       return {
-        classification: parseSystemOne(payload),
+        classification: parseSystemOne(payload, !!cfg.readerExamples?.length),
         promptTokens: Number(payload?.usage?.input_tokens) || 0,
         completionTokens: Number(payload?.usage?.output_tokens) || 0,
       };

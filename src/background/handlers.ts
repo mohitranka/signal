@@ -59,22 +59,30 @@ export function createHandler(d: HandlerDeps) {
       case 'getState': {
         // Feedback trouble (e.g. storage errors) must not stop the feed from working: fall back to no corrections.
         const feedback = await d.feedback.verdicts().catch(() => ({}));
-        const state: StateResponse = { settings: toPublic(await d.settings.load()), feedback };
+        const state: StateResponse = { settings: { ...toPublic(await d.settings.load()), readerVersion: await d.service.currentReaderVersion() }, feedback };
         return state;
       }
       case 'setFeedback': {
         if (typeof msg.fp !== 'string' || !FP_PATTERN.test(msg.fp)) return { error: 'bad fingerprint' };
         if (msg.verdict !== null && !isVerdict(msg.verdict)) return { error: 'bad verdict' };
-        const saved = await d.feedback.set(msg.fp, msg.verdict, String(msg.sample ?? ''), {
-          modelDecision: msg.modelDecision,
-          modelConfidence: msg.modelConfidence,
-          classified: msg.classified,
-        });
+        const release = d.service.hold();
+        let saved: boolean;
+        try {
+          saved = await d.feedback.set(msg.fp, msg.verdict, String(msg.sample ?? ''), {
+            modelDecision: msg.modelDecision,
+            modelConfidence: msg.modelConfidence,
+            classified: msg.classified,
+          });
+          if (saved) d.service.cancelAll();
+        } finally {
+          release();
+        }
+        if (saved) d.notifyTabs();
         return saved ? { ok: true } : { error: 'feedback-full' };
       }
 
       case 'getSettings':
-        return toPublic(await d.settings.load());
+        return { ...toPublic(await d.settings.load()), readerVersion: await d.service.currentReaderVersion() };
       case 'saveSettings': {
         const patch: Partial<Settings> = { ...msg.patch };
         // A save that may change where posts are sent holds model calls from the moment it arrives (before the first
@@ -104,7 +112,7 @@ export function createHandler(d: HandlerDeps) {
           release(); // also when the save fails: the old settings are then still the stored ones
         }
         d.notifyTabs();
-        return toPublic(after);
+        return { ...toPublic(after), readerVersion: await d.service.currentReaderVersion() };
       }
       case 'testConnection': {
         const r = await d.service.testConnection();
@@ -126,10 +134,17 @@ export function createHandler(d: HandlerDeps) {
       }
       case 'listFeedback':
         return d.feedback.all();
-      case 'clearFeedback':
-        await d.feedback.clear();
+      case 'clearFeedback': {
+        const release = d.service.hold();
+        try {
+          await d.feedback.clear();
+          d.service.cancelAll();
+        } finally {
+          release();
+        }
         d.notifyTabs();
         return { ok: true };
+      }
       case 'clearCache':
         await d.cache.clear();
         await d.repeats?.clear();

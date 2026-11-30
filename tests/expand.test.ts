@@ -286,7 +286,7 @@ describe('the verdict follows the full text', () => {
     await settled();
     expect(hidden('gem')).toBe(false);
     expect(highlighted('gem')).toBe(true);
-    expect(barOf('gem')).toBeNull(); // "revealed" only matters for a collapse verdict
+    expect(barOf('gem')!.classList.contains('mark-only')).toBe(true); // no stale collapse bar; just Not interested
   });
 
   it('a highlight is removed when the full text no longer qualifies', async () => {
@@ -389,7 +389,7 @@ describe('never hidden behind your back', () => {
     expect(h.calls().slice(before).some((c) => c.input.text.includes('We closed our Q3'))).toBe(false);
   });
 
-  it('regression guard: raising the threshold after a reveal leaves no bar', async () => {
+  it('regression guard: raising the threshold after a reveal leaves no collapse bar', async () => {
     document.body.innerHTML = feed(classicPost('n', 'Everyone says this, nobody does it. Agree? Comment below.'));
     const h = harness({ collapseConfidence: 0.5 }, () => noise(0.6)); // collapses at 0.50 but not at 0.70
     await h.controller.start();
@@ -399,7 +399,7 @@ describe('never hidden behind your back', () => {
     h.set({ collapseConfidence: 0.7 });
     await h.controller.onSettingsChanged();
     expect(hidden('n')).toBe(false);
-    expect(barOf('n')).toBeNull();
+    expect(barOf('n')!.classList.contains('mark-only')).toBe(true);
   });
 });
 
@@ -432,7 +432,7 @@ describe('old text, late results and cancellation', () => {
     expect(h.cancels()).toHaveLength(0);
     release();
     await settled();
-    expect(barOf('b')).toBeNull(); // b got its cut-off verdict: keep (no bar in active mode)
+    expect(barOf('b')!.classList.contains('mark-only')).toBe(true); // b got its cut-off verdict: keep, so only Not interested
     expect(barOf('a')!.querySelector('.label')!.textContent).toBe('Signal would collapse this');
   });
 });

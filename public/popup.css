@@ -2,37 +2,42 @@
    Every text colour pair meets WCAG AA 4.5:1 in light and dark (finding G); tests/contrast.test.ts computes them all. */
 :root {
   color-scheme: light dark;
-  --bg: #f5f6f8;
+   --bg: #e8f0ec;
   --surface: #ffffff;
-  --surface-2: #f0f2f4;
-  --border: #e3e6ea;
-  --text: #1c1f23;
-  --muted: #636b75;
-  --accent: #2f7d6d;
-  --accent-text: #2c7667;
+   --surface-2: #dce8e0;
+   --border: #b9cbbf;
+   --text: #263d35;
+   --muted: #52665c;
+   --accent: #174f43;
+   --accent-text: #174f43;
   --accent-fg: #ffffff;
-  --accent-soft: #e3f1ed;
+   --accent-soft: #e3efe7;
   --danger: #bb3f38;
   --danger-soft: #fbe9e7;
   --warn: #8a5a00;
   --warn-soft: #fdf3dc;
-  --ok: #2f7d6d;
-  --focus: #3b82f6;
-  --radius: 12px;
-  --radius-sm: 8px;
-  --shadow: 0 1px 2px rgba(16, 24, 40, .05);
+   --ok: #174f43;
+   --focus: #256b56;
+   --header: #174f43;
+   --header-fg: #ffffff;
+   --header-muted: #d0e5db;
+   --header-warn: #ffe1a1;
+   --radius: 6px;
+   --radius-sm: 4px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #151619; --surface: #1e2024; --surface-2: #272a2f; --border: #30343a;
-    --text: #e7e9ec; --muted: #a0a7b0;
-    --accent: #5cbfa8; --accent-text: var(--accent); --accent-fg: #0d1f1b; --accent-soft: #1c3530;
-    --danger: #ff8a80; --danger-soft: #3a2221; --warn: #f2c46d; --warn-soft: #352c19; --ok: #5cbfa8;
-    --shadow: none;
+     --bg: #17241f; --surface: #202f28; --surface-2: #2b3c32; --border: #4a6153;
+     --text: #e8f0ea; --muted: #aec2b4;
+     --accent: #95cbb1; --accent-text: var(--accent); --accent-fg: #112d21; --accent-soft: #293f32;
+     --danger: #ffaaa2; --danger-soft: #422a28; --warn: #f2ce86; --warn-soft: #3c3220; --ok: #95cbb1;
+     --focus: #a0d9bb; --header: #183e31;
   }
 }
 
 * { box-sizing: border-box; }
+html { scrollbar-color: var(--border) var(--bg); }
+::selection { background: var(--accent); color: var(--accent-fg); }
 body {
   /* max-width (finding F): a classic vertical scrollbar (Windows, Linux) takes 15 px; never force a horizontal one */
   width: 360px; max-width: 100%; margin: 0; background: var(--bg); color: var(--text);
@@ -44,29 +49,30 @@ h1, h2, p { margin: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ---- Header ------------------------------------------------------------------------------ */
-.app-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 10px; }
+.app-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; background: var(--header); color: var(--header-fg); }
 .brand { display: flex; align-items: center; gap: 10px; }
-.logo { width: 28px; height: 28px; flex: none; }
-.logo rect { fill: var(--accent); }
-.logo path { stroke: var(--accent-fg); stroke-width: 2.2; stroke-linecap: round; fill: none; }
-h1 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
-.status { font-size: 12px; color: var(--muted); }
-.status.warn { color: var(--warn); }
-.header-actions { display: flex; align-items: center; gap: 8px; }
-.version { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.logo { width: 32px; height: 32px; flex: none; }
+.logo rect { fill: var(--header-muted); }
+.logo path { stroke: var(--header); stroke-width: 2.2; stroke-linecap: round; fill: none; }
+h1 { font-size: 22px; line-height: 1.2; font-weight: 650; letter-spacing: -.025em; }
+.status { font-size: 12px; color: var(--header-muted); margin-top: 4px; }
+.status.warn { color: var(--header-warn); }
+.header-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 115px; }
+.version { font-size: 11px; color: var(--header-muted); font-variant-numeric: tabular-nums; }
 /* Unpacked builds only: reload the extension and the tabs it runs in. */
-.dev-reload { all: unset; cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
-.dev-reload:hover { color: var(--text); }
+.dev-reload { all: unset; cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--header-muted); padding: 4px 7px; border-radius: var(--radius-sm); border: 1px solid var(--header-muted); }
+.dev-reload:hover { color: var(--header-fg); }
 .dev-reload[hidden] { display: none; }
 
-main { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
+main { display: flex; flex-direction: column; padding: 0 18px 8px; }
 
 /* ---- Cards ------------------------------------------------------------------------------- */
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
-section.card { padding: 12px 14px; }
+.card { background: var(--bg); border: 0; border-bottom: 1px solid var(--border); }
+section.card { padding: 12px 0; }
+section.controls { margin: 0 -18px; padding: 14px 18px; background: var(--surface); }
 details.card > summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
-  padding: 10px 14px; border-radius: var(--radius); user-select: none;
+   min-height: 44px; padding: 10px 0; user-select: none;
 }
 details.card > summary::-webkit-details-marker { display: none; }
 details.card > summary::after {
@@ -79,7 +85,7 @@ details.card > summary:hover { background: var(--surface-2); }
 details.card[open] > summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 summary .title { font-weight: 600; flex: 1; }
 .count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.card .body { padding: 2px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.card .body { padding: 2px 0 16px; display: flex; flex-direction: column; gap: 12px; }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
 h2 { font-size: 13px; font-weight: 600; }
 
@@ -88,22 +94,21 @@ h2 { font-size: 13px; font-weight: 600; }
 .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
 .help { font-size: 12px; color: var(--muted); margin-top: 5px; min-height: 1.45em; }
 
-.segmented { display: flex; padding: 3px; gap: 2px; background: var(--surface-2); border-radius: 10px; }
+.segmented { display: flex; padding: 3px; gap: 2px; background: var(--surface-2); border-radius: var(--radius); }
 .segmented label { flex: 1; position: relative; }
 .segmented input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .segmented span {
-  display: block; text-align: center; padding: 5px 4px; border-radius: 8px;
+   display: block; text-align: center; padding: 7px 4px; border-radius: var(--radius-sm);
   font-size: 12.5px; font-weight: 500; color: var(--muted); transition: background .12s, color .12s;
 }
-.segmented input:checked + span { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(16,24,40,.12); }
-@media (prefers-color-scheme: dark) { .segmented input:checked + span { background: #3a3e45; } }
+.segmented input:checked + span { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .segmented input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
 .segmented input:hover:not(:checked) + span { color: var(--text); }
 
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
 
 /* Switch */
-.switch { position: relative; display: inline-flex; flex: none; cursor: pointer; }
+.switch { position: relative; display: inline-flex; align-items: center; min-height: 28px; flex: none; cursor: pointer; }
 .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .switch .track { width: 38px; height: 22px; border-radius: 999px; background: var(--border); transition: background .15s; position: relative; }
 .switch .track::after {
@@ -116,29 +121,39 @@ h2 { font-size: 13px; font-weight: 600; }
 .switch.small .track { width: 32px; height: 18px; }
 .switch.small .track::after { width: 12px; height: 12px; }
 .switch.small input:checked + .track::after { transform: translateX(14px); }
+.header-actions .switch .track { background: #647c70; }
+.header-actions .switch input:checked + .track { background: var(--header-muted); }
+.header-actions .switch input:checked + .track::after { background: var(--header); }
+.header-actions :focus-visible, .header-actions .switch input:focus-visible + .track { outline-color: var(--header-fg); }
 
 /* ---- Inputs & buttons -------------------------------------------------------------------- */
 label.input { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
 input[type=text], input[type=url], input[type=password], input[type=number], select {
   width: 100%; padding: 7px 9px; font: inherit; font-size: 13px; color: var(--text);
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+   caret-color: var(--accent); min-height: 34px; min-width: 0;
 }
-input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input::placeholder { color: var(--muted); opacity: 1; }
+input:focus, select:focus { border-color: var(--accent); }
+label.threshold-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; color: var(--text); }
+.threshold-row input { width: 64px; flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .advanced > summary { cursor: pointer; font-size: 12px; color: var(--muted); font-weight: 500; }
 .toggle-row.setting { padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px; font-weight: 500; color: var(--text); }
 .setting-help { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.actions { display: flex; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn {
   font: inherit; font-weight: 600; font-size: 12.5px; padding: 7px 12px; border-radius: var(--radius-sm); cursor: pointer;
-  color: var(--text); background: var(--surface); border: 1px solid var(--border);
+   color: var(--text); background: var(--surface); border: 1px solid var(--border);
+   min-height: 34px;
 }
 .btn:hover { background: var(--surface-2); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .btn.primary:hover { filter: brightness(1.06); }
 .btn.danger { color: var(--danger); }
 .btn.danger:hover { background: var(--danger-soft); }
-.link { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; }
+.btn:disabled, .dev-reload:disabled { cursor: wait; border-style: dashed; }
+.link { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; padding: 3px 0; min-height: 24px; cursor: pointer; }
 .link:hover { color: var(--text); text-decoration: underline; }
 
 /* Local CLI bridge preset (docs/design-bridge.md §8) */
@@ -156,9 +171,9 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
 /* Five tiles in ~320 px (finding F, V7): columns can never be wider than the card; the cost column gets a little more
    room; values stay on one line (ellipsis only as a last resort; the full value starts the tooltip); labels may wrap. */
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.2fr); gap: 4px; }
-.tile { background: var(--surface-2); border-radius: var(--radius-sm); padding: 6px 2px; text-align: center; min-width: 0; }
-.tile b { display: block; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile span { display: block; font-size: 10.5px; line-height: 1.2; color: var(--muted); white-space: normal; }
+.tile { background: var(--bg); padding: 4px 0; text-align: left; min-width: 0; }
+.tile b { display: block; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile span { display: block; font-size: 11px; line-height: 1.2; color: var(--muted); white-space: normal; }
 .meta { font-size: 12px; color: var(--muted); }
 #stats { margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #stats:empty { display: none; }
@@ -184,7 +199,7 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
 /* ---- Your corrections -------------------------------------------------------------------- */
 table.corr { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; table-layout: fixed; }
 .corr th:first-child { width: 34%; }
-.corr thead th { white-space: nowrap; }
+.corr thead th { overflow-wrap: anywhere; }
 .corr th, .corr td { padding: 7px 8px; text-align: right; font-weight: 500; }
 .corr thead th { font-size: 12px; color: var(--muted); font-weight: 600; vertical-align: bottom; }
 .corr thead th:first-child, .corr tbody th { text-align: left; }
@@ -214,3 +229,7 @@ table.corr { width: 100%; border-collapse: separate; border-spacing: 0; font-siz
 /* Second provider: quiet, inside Advanced, never competing with the real one. */
 .fallback { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--border); }
 .fallback .field-label { margin: 0; font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}

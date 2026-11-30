@@ -39,6 +39,8 @@ export interface FeedAdapter {
   isPromoted(el: HTMLElement): boolean;
   /** LinkedIn's native new-position celebration card, not a match on the author's prose. */
   isCareerAnnouncement(el: HTMLElement): boolean;
+  /** Feed modules to hide outright: no post body and no model judgment. "Recommended for you", "Jobs recommended for you". */
+  findRecommended(root: ParentNode): HTMLElement[];
   /**
    * Could this page change have altered a post's extracted text (its body, reshared text or link preview)?
    * Cheap, and called for every change on the page, so that timestamps, reaction counts and comments are ignored.
@@ -96,6 +98,19 @@ function isPromoted(el: HTMLElement): boolean {
   return false;
 }
 
+/**
+ * A suggestion module, not a post: exact heading, no text body and no LinkedIn post id. The heading is matched
+ * exactly (never a substring) so a post that quotes one of these phrases is still judged normally.
+ */
+const SUGGESTION_HEADINGS = new Set(['recommended for you', 'jobs recommended for you']);
+
+function isRecommended(el: HTMLElement): boolean {
+  if (el.querySelector(SEL.urnPost) || el.querySelector(SEL.textBox)) return false;
+  return Array.from(el.querySelectorAll('h2, h3, p, span')).some(
+    (n) => !n.querySelector('p, span') && SUGGESTION_HEADINGS.has((n.textContent ?? '').trim().toLowerCase()),
+  );
+}
+
 function isCareerAnnouncement(el: HTMLElement): boolean {
   // shortcut: verified English SDUI card only; add other layouts/locales after observing their markup.
   return Array.from(el.querySelectorAll<HTMLImageElement>('img[alt="View celebration image"]')).some((image) => {
@@ -150,6 +165,13 @@ export const linkedinAdapter: FeedAdapter = {
 
   isPromoted,
   isCareerAnnouncement,
+
+  findRecommended(root) {
+    // Outermost only: the suggested people inside the module are nested list items.
+    return Array.from(root.querySelectorAll<HTMLElement>(SEL.listItem)).filter(
+      (el) => !el.parentElement?.closest('[role="listitem"]') && isRecommended(el),
+    );
+  },
 
   extract(el) {
     if (isPromoted(el) || isCareerAnnouncement(el)) return null;

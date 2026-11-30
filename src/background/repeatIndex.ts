@@ -193,7 +193,7 @@ export class RepeatIndex {
     const prefix = `${version}|`;
     let changed = false;
     for (const [key, e] of m) {
-      if (!e.scope.startsWith(prefix)) {
+      if (!e.scope.startsWith(prefix) && !e.scope.startsWith(`${version}-p-`)) {
         m.delete(key);
         changed = true;
       }

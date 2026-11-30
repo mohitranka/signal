@@ -16,7 +16,7 @@ const cache = new CacheStore(local);
 const feedback = new FeedbackStore(local);
 const stats = new StatsStore(chromeKV(chrome.storage.session));
 const repeats = new RepeatIndex(local);
-const service = new ClassifyService({ loadSettings: () => settings.load(), cache, stats, repeats });
+const service = new ClassifyService({ loadSettings: () => settings.load(), loadFeedback: () => feedback.all(), cache, stats, repeats });
 
 // A new prompt version makes every cached verdict and signature unusable. Drop them on first load; a rollback to the
 // previous build therefore starts cold (docs/designs/filter-fear-appeals.md).

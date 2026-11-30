@@ -1,3 +1,6 @@
 /* Loaded via the manifest so LinkedIn's CSP cannot block it. */
 [data-signal-hidden] { display: none !important; }
-[data-signal="highlight"] { box-shadow: -3px 0 0 0 #2f7d6d, 0 0 0 1px rgba(47, 125, 109, .35); }
+[data-signal="highlight"] { box-shadow: -3px 0 0 0 #174f43; }
+@media (prefers-color-scheme: dark) {
+  [data-signal="highlight"] { box-shadow: -3px 0 0 0 #95cbb1; }
+}

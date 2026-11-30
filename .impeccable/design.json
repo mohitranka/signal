@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T02:00:00Z",
+  "title": "Design System: Signal",
+  "extensions": {
+    "typographyMeta": {
+      "title": { "displayName": "Product title", "purpose": "Popup identity; system UI typography, not a display face." },
+      "metric": { "displayName": "Session figure", "purpose": "Compact tabular data, full values in Details." }
+    },
+    "shadows": [
+      { "name": "switch-thumb", "value": "0 1px 2px rgba(0,0,0,.25)", "purpose": "Existing thumb affordance only." }
+    ],
+    "motion": [
+      { "name": "state-fast", "value": "0.12s", "purpose": "Mode and quiet-button state changes; disabled by reduced-motion." },
+      { "name": "state-standard", "value": "0.15s", "purpose": "Switch and disclosure changes; disabled by reduced-motion." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Save configuration.",
+      "html": "<button class=\"ds-primary\">Save</button>",
+      "css": ".ds-primary{font:600 12.5px system-ui;min-height:34px;padding:7px 12px;border:1px solid var(--accent);border-radius:var(--radius-sm);background:var(--accent);color:var(--accent-fg);cursor:pointer}.ds-primary:hover{filter:brightness(1.06)}.ds-primary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary provider or report actions.",
+      "html": "<button class=\"ds-secondary\">Test connection</button>",
+      "css": ".ds-secondary{font:600 12.5px system-ui;min-height:34px;padding:7px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);cursor:pointer}.ds-secondary:hover{background:var(--surface-2)}.ds-secondary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Danger button",
+      "kind": "button",
+      "description": "Reset local feedback; existing confirmation remains required.",
+      "html": "<button class=\"ds-danger\">Reset</button>",
+      "css": ".ds-danger{font:600 12.5px system-ui;min-height:34px;padding:7px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--danger);cursor:pointer}.ds-danger:hover{background:var(--danger-soft)}.ds-danger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Text field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Provider model input.",
+      "html": "<label class=\"ds-label\">Model<input class=\"ds-input\" value=\"jev-1.14\"></label>",
+      "css": ".ds-label{display:flex;flex-direction:column;gap:4px;font:500 12px system-ui;color:var(--muted)}.ds-input{font:13px system-ui;min-height:34px;min-width:0;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);caret-color:var(--accent)}.ds-input:focus-visible{border-color:var(--accent);outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Mode selector",
+      "kind": "custom",
+      "description": "Native radio group rather than navigation.",
+      "html": "<div class=\"ds-mode\" role=\"radiogroup\" aria-label=\"Mode\"><label><input type=\"radio\" name=\"ds-mode\" checked><span>Review</span></label><label><input type=\"radio\" name=\"ds-mode\"><span>Active</span></label></div>",
+      "css": ".ds-mode{display:flex;padding:3px;gap:2px;background:var(--surface-2);border-radius:var(--radius);font:12.5px system-ui}.ds-mode label{flex:1;position:relative}.ds-mode input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}.ds-mode span{display:block;text-align:center;padding:7px 4px;border-radius:var(--radius-sm);color:var(--muted)}.ds-mode input:checked+span{background:var(--accent);color:var(--accent-fg);font-weight:600}.ds-mode input:hover:not(:checked)+span{color:var(--text)}.ds-mode input:focus-visible+span{outline:2px solid var(--focus);outline-offset:1px}"
+    },
+    {
+      "name": "Report disclosure",
+      "kind": "custom",
+      "description": "Secondary information grouped by a flat separator.",
+      "html": "<details class=\"ds-details\"><summary>Your corrections</summary><p>No corrections yet.</p></details>",
+      "css": ".ds-details{font:13px/1.45 system-ui;color:var(--text);border-bottom:1px solid var(--border)}.ds-details summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.ds-details summary:hover{background:var(--surface-2)}.ds-details summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.ds-details p{font-size:12px;color:var(--muted)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Library wayfinding",
+    "overview": "Quiet, legible, compact. Deep green identifies the product and selected controls; pale green groups secondary information without repeated boxes. Standard web controls remain recognizable. This is a working extension interface, not a physical-sign imitation.",
+    "keyCharacteristics": [
+      "A committed green shell with clear working surfaces.",
+      "Compact system typography and aligned numerical data.",
+      "Flat separators rather than stacked floating cards.",
+      "Explicit state text and reversible actions."
+    ],
+    "rules": [
+      { "name": "The State Has Words Rule", "body": "Color reinforces state; labels and native selected states carry its meaning.", "section": "colors" }
+    ],
+    "dos": [
+      "Do preserve explicit state labels and standard controls.",
+      "Do keep feed annotations visually secondary to post content.",
+      "Do verify normal text contrast in light and dark themes.",
+      "Do let actions wrap before squeezing reasons into unreadable slivers."
+    ],
+    "donts": [
+      "Don't replace working controls with decorative physical-library metaphors.",
+      "Don't introduce ornamental motion into daily filtering tasks.",
+      "Don't use opacity to make secondary actions harder to read."
+    ]
+  }
+}
