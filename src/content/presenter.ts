@@ -50,7 +50,7 @@ const CSS = `
   --fg: #52665c; --strong: #263d35; --surface: #ffffff; --border: #b9cbbf; --hover: #dce8e0;
   --neutral: #52665c; --focus: #256b56;
   font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--fg);
-  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; padding: 3px 8px 5px; margin: 0 0 2px;
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; padding: 4px 8px;
   background: var(--surface);
 }
 .label { display: inline-flex; align-items: center; color: var(--strong); font-size: 12px; font-weight: 600;
@@ -65,10 +65,8 @@ button {
 button:hover { background: var(--hover); }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* A hidden post leaves the smallest possible trace: one compact line, no band, tick or state colour. */
-.bar.collapsed { padding: 3px 8px 5px; }
 .bar.collapsed .reason { -webkit-line-clamp: 1; }
-.bar.quiet { justify-content: flex-end; padding: 3px 8px 4px; margin: 0 0 2px; }
-.bar.mark-only { padding: 0 8px 2px; }
+.bar.quiet { justify-content: flex-end; }
 .bar.quiet .why { font-size: 11.5px; color: var(--fg); margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Quiet through the row's label and spacing only; never through the pill, which stays the same weight, size and
    contrast as every other Signal button (finding G: text stays >= 4.5:1), and never through opacity. */
