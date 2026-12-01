@@ -50,7 +50,7 @@ const CSS = `
   --fg: #52665c; --strong: #263d35; --surface: #ffffff; --border: #b9cbbf; --hover: #dce8e0;
   --neutral: #52665c; --focus: #256b56;
   font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--fg);
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 8px 5px; margin: 0 0 2px;
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; padding: 3px 8px 5px; margin: 0 0 2px;
   background: var(--surface);
 }
 .label { display: inline-flex; align-items: center; color: var(--strong); font-size: 12px; font-weight: 600;

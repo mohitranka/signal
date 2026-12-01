@@ -171,6 +171,21 @@ describe('in-feed bar text contrast (finding G)', () => {
     }
   });
 
+  // The label, the (up to two-line) reason and the action pill must start on the same top edge. Centring them put the
+  // label between the two wrapped lines and pushed the pill down; baseline alignment let the taller pill overhang.
+  it('aligns the label, reason and action to the top edge of the row', () => {
+    const rules = parseCss(BAR);
+    expect(cascade(rules, ['.bar'], 'light')['align-items']).toBe('flex-start');
+    expect(cascade(rules, ['.bar'], 'dark')['align-items']).toBe('flex-start');
+    // No row variant re-centres, and no item opts out or nudges itself back out of alignment.
+    for (const r of rules) {
+      const barLevel = r.selectors.some((sel) => sel.trim().startsWith('.bar'));
+      const item = r.selectors.some((sel) => ['.label', '.reason', '.actions'].includes(sel.trim()));
+      if (barLevel && r.decls['align-items']) expect([r.selectors.join(','), r.decls['align-items']]).toEqual([r.selectors.join(','), 'flex-start']);
+      if (item) expect([r.selectors.join(','), r.decls['align-self'], r.decls['margin-top']]).toEqual([r.selectors.join(','), undefined, undefined]);
+    }
+  });
+
   it('quiet controls are quiet through size and weight, not opacity', () => {
     const rules = parseCss(BAR);
     for (const chain of [QUIET, ['.bar .note', '.bar.quiet .note']]) expect(cascade(rules, chain, 'light')['opacity']).toBeUndefined();
